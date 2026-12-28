@@ -1,3 +1,31 @@
+# Self-Audit Report — Phase 1 Scripts & Configs (Solo Antigravity Mode)
+
+- **Verdict**: **PASS (Scripts & Configs) — PENDING VirtualBox VM Verification**
+- **Phase Audited**: Phase 1 — Minimal Bootable Debian 13.8 + `niri` Base (script-build deliverable)
+- **Branch**: `phase-1-debian-niri-base`
+- **Operating Mode**: Solo Antigravity Mode (Codex CLI retired)
+- **Auditor**: **Gemini Neon (High)**
+- **Phase 2 Gate**: **LOCKED** until the user completes the VirtualBox Snapshot 0 and live Wayland + Zen Browser boot-test items in `phase.md`.
+
+## Phase 1 Automated Verification Results
+
+| # | Check | Status | Exact Verification Evidence |
+| :-: | :--- | :-: | :--- |
+| 1 | **`bash -n` Syntax** | **PASS** | `8/8` scripts exited `0` via Git Bash `5.3.9`: `provision-base.sh`, `detect-hardware-profile.sh`, `setup-fstab-usb-hdd.sh`, `setup-storage-memory.sh`, `setup-user-dirs.sh`, `setup-zen-browser.sh`, `verify-phase1.sh`, `ufw/setup-ufw.sh`. |
+| 2 | **`--dry-run` Execution** | **PASS** | `8/8` scripts exited `0` with zero writes/side effects; `detect-hardware-profile.sh --dry-run` passed for `virtualbox`, `full_victus`, and `celeron_compact`; `setup-fstab-usb-hdd.sh --generate` passed. |
+| 3 | **`shellcheck` Static Lint** | **DEFERRED** | `shellcheck` is not installed on the Windows host. Included in the Debian 13.8 VM verification command block in `os-base/docs/virtualbox-setup.md`. |
+| 4 | **LF Line Endings Only** | **PASS** | Python byte scan of `31` files across `os-base/`, `tickets/`, and `phase.md` confirmed `0` CR (`\r`) bytes. |
+| 5 | **TOML / JSON / KDL Validation** | **PASS** | `os-base/timeshift/timeshift.json` valid JSON (`"btrfs_mode": "false"`). All static `.toml` files and all `3` dynamically generated hardware-profile TOMLs parsed cleanly via `tomllib`. `os-base/niri/config.kdl` verified for `Super_L`, `MOZ_ENABLE_WAYLAND "1"`, `prefer-no-csd`, and `6` zero-overshoot `cubic-bezier` curves (`Y` in `[0.0, 1.0]`). |
+| 6 | **Windows SSD Isolation** | **PASS** | `os-base/udev/99-juno-hide-windows-drives.rules` contains `ENV{ID_BUS}=="usb", GOTO="juno_hide_windows_end"` and sets `ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"` on internal NTFS, BitLocker, MSR, WinRE, and non-USB ESP partitions. `setup-fstab-usb-hdd.sh` enforces zero NTFS auto-mounts. |
+| 7 | **USB 3.0+ HDD & Memory Policy** | **PASS** | `os-base/sysctl/99-juno-memory.conf` sets `vm.swappiness = 10`; `os-base/systemd/zram-generator.conf` configures `zstd` compressed `zram0`; `setup-fstab-usb-hdd.sh` enforces `ext4` + `noatime` and flags/disables non-zram disk swap; Timeshift enforces `rsync` (`"btrfs_mode": "false"`). |
+| 8 | **Zen Browser Native Wayland** | **PASS** | `setup-zen-browser.sh` configures Flatpak `app.zen_browser.zen` with Wayland overrides, official Linux tarball and AppImage fallbacks, `/usr/local/bin/juno-browser` (`MOZ_ENABLE_WAYLAND=1`, `MOZ_DBUS_REMOTE=1`), `xdg-settings`, `xdg-mime`, and `~/.config/mimeapps.list`. |
+| 9 | **Zero Hardcoded Passwords** | **PASS** | Regex scan across `os-base/` returned `0` hits (`chpasswd`, `passwd -p`, `openssl passwd`, hardcoded `password`/`secret`/`api_key` literals). |
+| 10 | **Zero `.bat` Files** | **PASS** | Full repo walk (excluding `.git`) confirmed `0` `.bat` files. |
+| 11 | **Read-Only `vendor/juno_v2` & Scope** | **PASS** | `git -C vendor/juno_v2 status --short` returned empty. Only `os-base/`, `tickets/`, and `phase.md` were touched. |
+| 12 | **VirtualBox Live Boot Test** | **PENDING** | Awaiting owner execution in Debian 13.8 VirtualBox VM after Snapshot 0 (`phase.md` VM checkboxes intentionally remain `[ ]`). |
+
+---
+
 # Self-Audit Report — Phase 0 Initialization (Solo Antigravity Mode)
 
 - **Verdict**: **PASS**

@@ -59,14 +59,15 @@ Turn the Phase 0 templates in `os-base/templates/` into idempotent Debian 13.8 (
 ---
 
 ## Implementation Checklist
-- [ ] Write `os-base/docs/virtualbox-setup.md` covering clean Debian 13.8 Netinst VM creation (`isos/debian-13.8.0-amd64-netinst.iso`) and Snapshot 0.
-- [ ] Write `os-base/niri/config.kdl` with `Super_L` binding and native Wayland env vars.
-- [ ] Write `os-base/udev/99-juno-hide-windows-drives.rules` (`ENV{UDISKS_IGNORE}="1"`).
-- [ ] Write `os-base/sysctl/99-juno-memory.conf` (`vm.swappiness = 10`).
-- [ ] Write `os-base/xdg/user-dirs.defaults` and `os-base/scripts/setup-user-dirs.sh` (`~/Juno/{Word,Slides,Gallery}`).
-- [ ] Write `os-base/ufw/setup-ufw.sh` (default deny incoming, Tailscale allowed).
-- [ ] Write `os-base/scripts/provision-base.sh` (including `zram`, Timeshift `rsync`, and Zen Browser Flatpak/AppImage default) and `os-base/scripts/verify-phase1.sh`.
-- [ ] Run local syntax/security checks and write concise summary to `tickets/handoff.md`.
+- [x] Write `os-base/docs/virtualbox-setup.md` covering clean Debian 13.8 Netinst VM creation (`isos/debian-13.8.0-amd64-netinst.iso`) and Snapshot 0.
+- [x] Write `os-base/niri/config.kdl` with `Super_L` binding, flat zero-overshoot motion, and native Wayland env vars (plus `os-base/env/90-juno-wayland.conf`).
+- [x] Write `os-base/udev/99-juno-hide-windows-drives.rules` (`ENV{UDISKS_IGNORE}="1"`, skipping `ENV{ID_BUS}=="usb"`).
+- [x] Write `os-base/sysctl/99-juno-memory.conf` (`vm.swappiness = 10`), `os-base/systemd/zram-generator.conf` (`zstd`), and `os-base/timeshift/timeshift.json` (`btrfs_mode: "false"`).
+- [x] Write `os-base/xdg/user-dirs.defaults` and `os-base/scripts/setup-user-dirs.sh` (`~/Juno/{Word,Slides,Gallery}`).
+- [x] Write `os-base/ufw/setup-ufw.sh` (default deny incoming, Tailscale allowed).
+- [x] Write `os-base/scripts/provision-base.sh`, `os-base/scripts/setup-fstab-usb-hdd.sh`, `os-base/scripts/setup-storage-memory.sh`, `os-base/scripts/setup-zen-browser.sh`, `os-base/scripts/detect-hardware-profile.sh`, and `os-base/scripts/verify-phase1.sh`.
+- [x] Run local syntax/dry-run/LF/security checks and write concise summary to `tickets/handoff.md`.
+- [ ] Run live provisioning and `verify-phase1.sh` inside Debian 13.8 VirtualBox VM after Snapshot 0 (owner-verified).
 
 ---
 

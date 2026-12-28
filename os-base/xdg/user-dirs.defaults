@@ -1,0 +1,14 @@
+# Juno OS 1.0 — XDG Default User Directories
+# Install path: /etc/xdg/user-dirs.defaults
+#
+# Juno workspace folders (~/Juno/Word, ~/Juno/Slides, ~/Juno/Gallery) and
+# ~/Pictures/Screenshots are created by os-base/scripts/setup-user-dirs.sh.
+
+DESKTOP=Desktop
+DOWNLOAD=Downloads
+TEMPLATES=Templates
+PUBLICSHARE=Public
+DOCUMENTS=Documents
+MUSIC=Music
+PICTURES=Pictures
+VIDEOS=Videos

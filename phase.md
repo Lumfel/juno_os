@@ -10,9 +10,10 @@
 - [x] Mandatory **Gemini Neon (High)** self-audit sign-off (`tickets/audit_report.md`) confirming zero hardcoded passwords, zero `.bat` files, zero writes to `vendor/juno_v2`, and Solo Antigravity Mode alignment.
 
 ## Phase 1 — Minimal Bootable Debian 13 + niri Base (Neon High Plans/Audits, Helium Executes)
+- [x] Build idempotent Debian 13.8 provisioning scripts & configs inside `os-base/` (`niri` + `Super_L` + flat motion, `seatd`, PipeWire, BlueZ, NetworkManager, `xdg-desktop-portal`, `wlsunset`, `ufw`, `xdg-user-dirs` `~/Juno/{Word,Slides,Gallery}`, `udev` Windows SSD isolation skipping USB bus, `ext4` `noatime` fstab helper, `zram` `zstd` + `vm.swappiness=10`, Timeshift `rsync`, Zen Browser Flatpak/tarball/AppImage native Wayland default, and hardware profile detection for HP Victus / Celeron / VirtualBox) and pass `bash -n`, `--dry-run`, LF, TOML/JSON, and security checks.
 - [ ] Create clean Debian 13.8 (`amd64`) Netinst VirtualBox VM and take Snapshot 0.
-- [ ] Provision `niri` Wayland compositor (`Super_L` binding), PipeWire, BlueZ, `wlsunset`, `ufw`, `xdg-user-dirs` (`~/Juno/{Word,Slides,Gallery}`), and `udev` Windows SSD isolation (`UDISKS_IGNORE=1`).
-- [ ] Verify clean boot to Wayland session + Zen Browser (Flatpak/AppImage, native Wayland) working in VirtualBox.
+- [ ] Run `os-base/scripts/provision-base.sh` inside the Debian 13.8 VM and pass `os-base/scripts/verify-phase1.sh` (plus `shellcheck` inside the VM).
+- [ ] Verify clean boot to Wayland session + Zen Browser (Flatpak/tarball/AppImage, native Wayland) working in VirtualBox.
 
 ## Phase 2 — Juno v2 App Bridge (Neon High Plans/Audits, Helium Executes)
 - [ ] Launch one shared local FastAPI backend for Juno v2 with Linux-safe relative paths.

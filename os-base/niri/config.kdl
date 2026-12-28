@@ -1,0 +1,165 @@
+// Juno OS 1.0 — niri Wayland Compositor Configuration
+// Target OS: Debian 13.8 ("Trixie") amd64
+// Install path: ~/.config/niri/config.kdl
+//
+// Visual & Architecture Guardrails (rules.md):
+// - Flat, razor-thin architectural panes (shell renders 0.8px translucent Liquid Glass)
+// - Zero bubbly/bouncy overshoot animations (critically damped / cubic-bezier only)
+// - Monochrome flat Liquid Glass controls — prefer-no-csd disables client titlebars
+// - Zero hardcoded passwords or credentials
+
+environment {
+    // Native Wayland defaults (Zen Browser, GTK, Qt, Electron, SDL, Clutter)
+    MOZ_ENABLE_WAYLAND "1"
+    MOZ_DBUS_REMOTE "1"
+    QT_QPA_PLATFORM "wayland;xcb"
+    QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
+    GDK_BACKEND "wayland,x11,*"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    SDL_VIDEODRIVER "wayland"
+    CLUTTER_BACKEND "wayland"
+
+    // Session identification
+    XDG_CURRENT_DESKTOP "niri"
+    XDG_SESSION_TYPE "wayland"
+    XDG_SESSION_DESKTOP "niri"
+}
+
+// Disable client-side decorations so Juno OS monochrome Liquid Glass chrome owns window controls
+prefer-no-csd
+
+screenshot-path "~/Pictures/Screenshots/Juno_%Y-%m-%d_%H-%M-%S.png"
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+input {
+    keyboard {
+        xkb {
+            layout "us"
+        }
+        repeat-delay 300
+        repeat-rate 35
+    }
+
+    touchpad {
+        tap
+        natural-scroll
+        accel-profile "flat"
+    }
+
+    mouse {
+        accel-profile "flat"
+    }
+}
+
+layout {
+    // Tight architectural spacing matching Juno OS razor-thin Liquid Glass panes
+    gaps 6
+    center-focused-column "never"
+
+    preset-column-widths {
+        proportion 0.382
+        proportion 0.5
+        proportion 0.618
+        proportion 1.0
+    }
+
+    default-column-width {
+        proportion 0.618
+    }
+
+    // 1px Wayland integer fallback approximating Juno's 0.8px Cool Ambient glass edge
+    focus-ring {
+        width 1
+        active-color "#b6c0ff"
+        inactive-color "#5a5fd640"
+    }
+
+    border {
+        off
+    }
+
+    shadow {
+        off
+    }
+}
+
+// Flat, zero-overshoot architectural motion (strictly no bounce/overshoot; Y in [0.0, 1.0])
+animations {
+    workspace-switch {
+        duration-ms 180
+        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+    }
+
+    window-open {
+        duration-ms 160
+        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+    }
+
+    window-close {
+        duration-ms 130
+        curve "cubic-bezier" 0.4 0.0 1.0 1.0
+    }
+
+    horizontal-view-movement {
+        duration-ms 180
+        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+    }
+
+    window-movement {
+        duration-ms 160
+        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+    }
+
+    window-resize {
+        duration-ms 150
+        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+    }
+}
+
+// Session helper launches available polkit agent, cliphist watcher, and swayidle safely
+spawn-at-startup "juno-session-autostart"
+// Direct examples if customizing manually:
+// spawn-at-startup "wlsunset" "-l" "<LAT>" "-L" "<LON>"
+// spawn-at-startup "wl-paste" "--watch" "cliphist" "store"
+// spawn-at-startup "swayidle" "-w"
+// spawn-at-startup "/usr/libexec/polkit-gnome-authentication-agent-1"
+
+binds {
+    // Super_L binding -> Sliding Glass Productivity Panel (Phase 3 Rust wlr-layer-shell target)
+    // Phase 1 installs a harmless /usr/local/bin/juno-shell stub so config validates immediately.
+    Super_L { spawn "juno-shell" "--toggle-panel"; }
+
+    // Core session & window management
+    Mod+Q { close-window; }
+    Mod+F { maximize-column; }
+    Mod+Shift+F { fullscreen-window; }
+    Mod+Shift+E { quit; }
+    Mod+Shift+Slash { show-hotkey-overlay; }
+
+    // Default applications (juno-browser enforces MOZ_ENABLE_WAYLAND=1 for Flatpak/tarball/AppImage)
+    Mod+B { spawn "juno-browser"; }
+    Mod+Return { spawn "juno-terminal"; }
+
+    // Screenshot via grim/slurp
+    Print { spawn "grim"; }
+    Mod+Shift+S { spawn "sh" "-c" "grim -g \"$(slurp)\" - | wl-copy"; }
+
+    // Column & workspace navigation
+    Mod+Left  { focus-column-left; }
+    Mod+Right { focus-column-right; }
+    Mod+Up    { focus-workspace-up; }
+    Mod+Down  { focus-workspace-down; }
+
+    Mod+Shift+Left  { move-column-left; }
+    Mod+Shift+Right { move-column-right; }
+    Mod+Shift+Up    { move-column-to-workspace-up; }
+    Mod+Shift+Down  { move-column-to-workspace-down; }
+
+    // Audio controls (PipeWire / WirePlumber)
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
+    XF86AudioMute        allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
+}
