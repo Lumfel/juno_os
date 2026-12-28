@@ -25,9 +25,10 @@ use juno_config::{BootConfig, HardwareProfile, ShellConfig};
 use juno_theme::{generate_liquid_glass_css, theme_by_key};
 use std::cell::RefCell;
 use std::env;
+use std::fs;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 fn apply_css_provider(provider: &CssProvider, theme_key: &str, compact: bool) {
     let css = generate_liquid_glass_css(theme_by_key(theme_key), compact);
@@ -67,6 +68,14 @@ fn handle_client_cli() -> bool {
 
 fn main() {
     if handle_client_cli() {
+        return;
+    }
+
+    if ipc::is_daemon_running() {
+        eprintln!(
+            "[juno-shell] Daemon already running on {}; refusing duplicate bar/dock instance.",
+            ipc::socket_path().display()
+        );
         return;
     }
 
@@ -131,7 +140,7 @@ fn main() {
                 apply_css_provider(&css, &effective.appearance.theme, effective.is_compact());
                 wp_ref.refresh(&effective);
                 if let Some(handle) = p_ref.borrow().as_ref() {
-                    handle.apply_edition_layout(&effective);
+                    handle.apply_layout(&effective);
                 }
                 if let Some(dock_win) = d_ref.borrow().as_ref() {
                     dock::apply_dock_edge(dock_win, &effective.taskbar.dock_edge);
@@ -176,6 +185,7 @@ fn main() {
         }
 
         let p_ipc = panel_ref.clone();
+        let d_ipc = dock_ref.clone();
         let n_ipc = notif_center.clone();
         let sc_ipc = shell_cfg.clone();
         let css_ipc = css_ref.clone();
@@ -204,13 +214,62 @@ fn main() {
                         apply_css_provider(&css_ipc, &reloaded.appearance.theme, reloaded.is_compact());
                         wp_ipc.refresh(&reloaded);
                         if let Some(handle) = p_ipc.borrow().as_ref() {
-                            handle.apply_edition_layout(&reloaded);
+                            handle.apply_layout(&reloaded);
+                        }
+                        if let Some(dock_win) = d_ipc.borrow().as_ref() {
+                            dock::apply_dock_edge(dock_win, &reloaded.taskbar.dock_edge);
                         }
                         *sc_ipc.borrow_mut() = reloaded;
                     }
                     IpcCommand::Notify { title, body } => {
                         n_ipc.push(&title, &body, None);
                     }
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+
+        // Lightweight shell.toml mtime watcher: hot-switches theme, ambient animation & grain
+        // whenever shell.toml is updated externally or by Juno v2 without restarting juno-shell.
+        let watch_path = ShellConfig::default_path();
+        let last_mtime = RefCell::new(
+            fs::metadata(&watch_path)
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH),
+        );
+        let p_w = panel_ref.clone();
+        let d_w = dock_ref.clone();
+        let sc_w = shell_cfg.clone();
+        let css_w = css_ref.clone();
+        let wp_w = wallpaper_surface.clone();
+        let prof_w = profile.clone();
+        glib::timeout_add_seconds_local(2, move || {
+            let Ok(mtime) = fs::metadata(&watch_path).and_then(|m| m.modified()) else {
+                return glib::ControlFlow::Continue;
+            };
+            if mtime != *last_mtime.borrow() {
+                *last_mtime.borrow_mut() = mtime;
+                let reloaded = ShellConfig::load_or_default().effective_for_profile(&prof_w);
+                let prev = sc_w.borrow().clone();
+                let changed = prev.appearance.theme != reloaded.appearance.theme
+                    || prev.appearance.background_motion != reloaded.appearance.background_motion
+                    || prev.appearance.film_grain != reloaded.appearance.film_grain
+                    || prev.edition.active != reloaded.edition.active
+                    || prev.command_panel.orientation != reloaded.command_panel.orientation
+                    || prev.wallpaper.mode != reloaded.wallpaper.mode
+                    || prev.wallpaper.photo_path != reloaded.wallpaper.photo_path
+                    || prev.wallpaper.video_path != reloaded.wallpaper.video_path
+                    || prev.taskbar.dock_edge != reloaded.taskbar.dock_edge;
+                if changed {
+                    apply_css_provider(&css_w, &reloaded.appearance.theme, reloaded.is_compact());
+                    wp_w.refresh(&reloaded);
+                    if let Some(handle) = p_w.borrow().as_ref() {
+                        handle.apply_layout(&reloaded);
+                    }
+                    if let Some(dock_win) = d_w.borrow().as_ref() {
+                        dock::apply_dock_edge(dock_win, &reloaded.taskbar.dock_edge);
+                    }
+                    *sc_w.borrow_mut() = reloaded;
                 }
             }
             glib::ControlFlow::Continue

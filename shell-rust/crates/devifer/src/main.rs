@@ -11,7 +11,7 @@ use chrono::Utc;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, CssProvider,
-    DropDown, Entry, Label, Orientation, PolicyType, ScrolledWindow, StringList,
+    DropDown, Entry, Label, Orientation, PolicyType, ScrolledWindow, StringList, WindowHandle,
 };
 use juno_config::{
     expand_tilde, CommandsConfig, DevNote, DeviferStore, EditorSpec, HardwareProfile,
@@ -269,7 +269,9 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     win_capsule.append(&btn_close);
 
     topbar.append(&win_capsule);
-    outer.append(&topbar);
+    let topbar_handle = WindowHandle::new();
+    topbar_handle.set_child(Some(&topbar));
+    outer.append(&topbar_handle);
 
     let sep = GtkBox::new(Orientation::Horizontal, 0);
     sep.add_css_class("juno-separator");

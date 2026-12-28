@@ -1,0 +1,15 @@
+[Unit]
+Description=Juno OS — Single Shared Loopback Juno v2 FastAPI Bridge Daemon
+Documentation=file:///usr/local/share/doc/juno-bridge
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/juno-bridge-daemon
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

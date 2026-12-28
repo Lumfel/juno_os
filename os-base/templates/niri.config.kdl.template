@@ -82,6 +82,11 @@ layout {
     }
 }
 
+// Open desktop applications as normal free-floating, draggable, resizable windows
+window-rule {
+    open-floating true
+}
+
 // Flat, zero-overshoot architectural motion (native niri v25.02 easing curves; zero bounce/overshoot)
 animations {
     workspace-switch {

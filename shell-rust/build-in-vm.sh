@@ -200,8 +200,16 @@ if [[ "$DO_INSTALL" -eq 1 ]]; then
 
         cat > /usr/local/bin/juno-shell-launch <<'EOF'
 #!/usr/bin/env bash
-# Juno OS Phase 2 Launcher — ensures libgtk4-layer-shell preload & safe VM renderer
+# Juno OS Phase 2 Launcher — ensures libgtk4-layer-shell preload, safe VM renderer & single daemon instance
 set -euo pipefail
+
+# Prevent duplicate top bar / dock daemons from stacking on top of each other
+if [[ "$#" -eq 0 || "${1:-}" == "--daemon" ]]; then
+    if pgrep -u "$(id -u)" -x juno-shell >/dev/null 2>&1; then
+        echo "[juno-shell-launch] juno-shell is already running; skipping duplicate launch." >&2
+        exit 0
+    fi
+fi
 
 if [[ -f /etc/juno/hardware-profile.env ]]; then
     set -a

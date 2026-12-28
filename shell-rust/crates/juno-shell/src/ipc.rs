@@ -27,6 +27,10 @@ pub fn socket_path() -> PathBuf {
     PathBuf::from(format!("/tmp/juno-shell-{user}.sock"))
 }
 
+pub fn is_daemon_running() -> bool {
+    UnixStream::connect(socket_path()).is_ok()
+}
+
 pub fn send_command(cmd_line: &str) -> Result<(), String> {
     let path = socket_path();
     let mut stream = UnixStream::connect(&path)

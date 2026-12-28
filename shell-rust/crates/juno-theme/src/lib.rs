@@ -338,6 +338,38 @@ pub fn generate_liquid_glass_css(theme: &ThemeSpec, compact: bool) -> String {
     };
     let active_tint = css_rgba(theme.brand, if theme.is_light { 0.18 } else { 0.28 });
     let active_border = css_rgba(theme.accent, if theme.is_light { 0.42 } else { 0.36 });
+    let lock_scrim = if theme.is_light {
+        "rgba(235, 243, 252, 0.36)"
+    } else {
+        "rgba(8, 10, 26, 0.36)"
+    };
+    let lock_emblem_bg = if theme.is_light {
+        "rgba(248, 251, 255, 0.68)"
+    } else {
+        "rgba(15, 19, 44, 0.48)"
+    };
+    let lock_pill_bg = if theme.is_light {
+        "rgba(248, 251, 255, 0.78)"
+    } else {
+        "rgba(13, 16, 38, 0.68)"
+    };
+    let lock_border = if theme.is_light {
+        "rgba(16, 32, 51, 0.16)"
+    } else {
+        "rgba(255, 255, 255, 0.15)"
+    };
+    let lock_ink = if theme.is_light { "#102033" } else { "#eef1ff" };
+    let lock_muted = if theme.is_light {
+        "rgba(16, 32, 51, 0.62)"
+    } else {
+        "rgba(226, 232, 255, 0.64)"
+    };
+    let lock_owner = if theme.is_light { "#1d5a94" } else { "#b6c0ff" };
+    let lock_dot_slot = if theme.is_light {
+        "rgba(16, 32, 51, 0.18)"
+    } else {
+        "rgba(182, 192, 255, 0.22)"
+    };
     let transition = if compact {
         "none"
     } else {
@@ -413,6 +445,120 @@ button {{
     border: {bpx}px solid {hairline};
     border-radius: 16px;
     padding: 18px 20px;
+}}
+
+.juno-cmd-slab {{
+    background-color: {glass_strong};
+    border: {bpx}px solid {hairline_strong};
+    border-radius: 22px;
+    padding: 10px;
+}}
+
+.juno-cmd-hero-tile {{
+    background-color: {card_elevated};
+    border: {bpx}px solid {hairline};
+    border-radius: 16px;
+    padding: 0px;
+}}
+
+.juno-cmd-tile {{
+    background-color: {card_surface};
+    border: {bpx}px solid {hairline};
+    border-radius: 15px;
+    padding: 10px 11px;
+}}
+
+.juno-cmd-brand {{
+    color: {ink};
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 3px;
+}}
+
+.juno-cmd-clock {{
+    color: {ink};
+    font-weight: 300;
+    font-size: 38px;
+}}
+
+.juno-cmd-day-big {{
+    color: {ink};
+    font-weight: 300;
+    font-size: 24px;
+}}
+
+.juno-cmd-weekday {{
+    color: {accent};
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.6px;
+}}
+
+.juno-cmd-month {{
+    color: {ink};
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 1.5px;
+}}
+
+.juno-cmd-year {{
+    color: {muted};
+    font-size: 10px;
+    letter-spacing: 1.1px;
+}}
+
+.juno-cmd-chip {{
+    background-color: {card_surface};
+    border: {bpx}px solid {hairline};
+    border-radius: 9px;
+    color: {ink};
+    padding: 4px 8px;
+    min-height: 24px;
+    font-size: 11px;
+    transition: {transition};
+}}
+
+.juno-cmd-chip:hover {{
+    background-color: {hover_tint};
+    border-color: {hairline_strong};
+}}
+
+.juno-cmd-chip-active {{
+    background-color: {active_tint};
+    border: {bpx}px solid {active_border};
+    border-radius: 9px;
+    color: {ink};
+    padding: 4px 8px;
+    min-height: 24px;
+    font-size: 11px;
+    transition: {transition};
+}}
+
+.juno-hub-tab {{
+    background-color: transparent;
+    border: {bpx}px solid transparent;
+    border-radius: 999px;
+    color: {muted};
+    padding: 3px 9px;
+    min-height: 22px;
+    font-size: 11px;
+    transition: {transition};
+}}
+
+.juno-hub-tab:hover {{
+    background-color: {hover_tint};
+    color: {ink};
+}}
+
+.juno-hub-tab-active {{
+    background-color: {active_tint};
+    border: {bpx}px solid {active_border};
+    border-radius: 999px;
+    color: {ink};
+    padding: 3px 9px;
+    min-height: 22px;
+    font-size: 11px;
+    transition: {transition};
 }}
 
 .juno-subpane {{
@@ -612,6 +758,107 @@ button {{
     min-height: 10px;
 }}
 
+/* Smoked Liquid Glass Lock Screen (matches docs/juno_os_boot_start_animation_sequence_draft_under_7s.html) */
+.juno-lock-scrim {{
+    background-color: {lock_scrim};
+}}
+
+.juno-lock-emblem {{
+    background-color: {lock_emblem_bg};
+    border: {bpx}px solid {lock_border};
+    border-radius: 999px;
+    min-width: 54px;
+    min-height: 54px;
+}}
+
+.juno-lock-weekday {{
+    color: {lock_ink};
+    font-weight: 300;
+    font-size: 34px;
+    letter-spacing: 10px;
+}}
+
+.juno-lock-time {{
+    color: {lock_muted};
+    font-weight: 400;
+    font-size: 16px;
+    letter-spacing: 4px;
+}}
+
+.juno-lock-owner {{
+    color: {lock_owner};
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 2.4px;
+}}
+
+.juno-lock-pill {{
+    background-color: {lock_pill_bg};
+    border: {bpx}px solid {lock_border};
+    border-radius: 999px;
+    padding: 4px 6px 4px 16px;
+    min-height: 44px;
+    transition: {transition};
+}}
+
+.juno-lock-pill-typing {{
+    border-color: rgba(182, 192, 255, 0.48);
+}}
+
+.juno-lock-pill-error {{
+    border-color: rgba(239, 98, 108, 0.78);
+}}
+
+.juno-lock-entry,
+.juno-lock-entry:focus,
+.juno-lock-entry text {{
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    color: {lock_ink};
+    caret-color: {lock_owner};
+    font-size: 13px;
+    padding: 0px 4px;
+}}
+
+.juno-lock-submit {{
+    background-color: #5a5fd6;
+    border: none;
+    border-radius: 999px;
+    color: #ffffff;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0px;
+    font-size: 14px;
+    transition: {transition};
+}}
+
+.juno-lock-submit:hover {{
+    background-color: #6c71e6;
+}}
+
+.juno-lock-dot {{
+    background-color: {lock_owner};
+    border-radius: 999px;
+    min-width: 7px;
+    min-height: 7px;
+}}
+
+.juno-lock-dot-slot {{
+    background-color: {lock_dot_slot};
+    border-radius: 999px;
+    min-width: 7px;
+    min-height: 7px;
+}}
+
+.juno-lock-hint {{
+    color: {lock_muted};
+    font-size: 11px;
+    letter-spacing: 0.6px;
+}}
+
 .juno-separator {{
     background-color: {hairline};
     min-height: 1px;
@@ -640,6 +887,14 @@ popover > contents {{
         hover_tint = hover_tint,
         active_tint = active_tint,
         active_border = active_border,
+        lock_scrim = lock_scrim,
+        lock_emblem_bg = lock_emblem_bg,
+        lock_pill_bg = lock_pill_bg,
+        lock_border = lock_border,
+        lock_ink = lock_ink,
+        lock_muted = lock_muted,
+        lock_owner = lock_owner,
+        lock_dot_slot = lock_dot_slot,
         bpx = GLASS_BORDER_PX,
         transition = transition,
     )
@@ -710,18 +965,62 @@ pub fn icon_image(kind: IconKind, stroke_hex: &str, size_px: i32) -> gtk4::Image
     img
 }
 
-/// Pre-rasterize the real Cool Ambient Clam & Pearl vector SVG into a Cairo `ImageSurface`
-/// for smooth 60 FPS rendering in `juno-lock`'s 6.90s boot slingshot.
-#[cfg(feature = "gtk")]
-pub fn render_clam_pearl_surface(size_px: u32) -> Option<gtk4::cairo::ImageSurface> {
-    let side = size_px.max(16);
-    let mut data = rasterize_svg_rgba(CLAM_PEARL_SVG, side, side)?;
-    // Convert premultiplied RGBA -> little-endian Cairo ARgb32 ([B, G, R, A])
-    for chunk in data.chunks_exact_mut(4) {
-        chunk.swap(0, 2);
+/// Convert premultiplied RGBA `[R, G, B, A]` pixels (as produced by `resvg`/`tiny-skia`)
+/// into native-endian Cairo `Format::ARgb32` (`0xAARRGGBB`, i.e. `[B, G, R, A]` on little-endian).
+/// Guarantees Cool Ambient `#5a5fd6` pearl and `#b6c0ff` shell channels are never R/B swapped.
+pub fn rgba_premul_to_cairo_argb32(rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        let r = px[0] as u32;
+        let g = px[1] as u32;
+        let b = px[2] as u32;
+        let a = px[3] as u32;
+        let word = (a << 24) | (r << 16) | (g << 8) | b;
+        out.extend_from_slice(&word.to_ne_bytes());
     }
+    out
+}
+
+/// Generate a deterministic tileable dual-polarity film/glass grain RGBA buffer
+/// mirroring Juno v2's `#grainLayer` (light highlights + subtle dark micro-grain).
+pub fn generate_grain_tile_rgba(tile_size: u32) -> Vec<u8> {
+    let side = tile_size.max(32) as usize;
+    let mut rgba = vec![0u8; side * side * 4];
+    let mut state: u32 = 0x5A5F_D6B6;
+    for i in 0..(side * side) {
+        // Deterministic xorshift32 PRNG
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let v = (state & 0xFF) as u8;
+        let off = i * 4;
+        if v > 176 {
+            // Subtle light grain highlight (premultiplied white)
+            let a = ((v - 176) as u16 * 220 / 79).min(220) as u8;
+            rgba[off] = a;
+            rgba[off + 1] = a;
+            rgba[off + 2] = a;
+            rgba[off + 3] = a;
+        } else if v < 74 {
+            // Subtle dark grain speck (premultiplied black)
+            let a = ((74 - v) as u16 * 195 / 74).min(195) as u8;
+            rgba[off] = 0;
+            rgba[off + 1] = 0;
+            rgba[off + 2] = 0;
+            rgba[off + 3] = a;
+        }
+    }
+    rgba
+}
+
+/// Build a cached tileable Cairo `ImageSurface` for lightweight film/glass grain overlays.
+#[cfg(feature = "gtk")]
+pub fn create_grain_tile_surface(tile_size: u32) -> Option<gtk4::cairo::ImageSurface> {
+    let side = tile_size.max(32);
+    let rgba = generate_grain_tile_rgba(side);
+    let argb = rgba_premul_to_cairo_argb32(&rgba);
     gtk4::cairo::ImageSurface::create_for_data(
-        data,
+        argb,
         gtk4::cairo::Format::ARgb32,
         side as i32,
         side as i32,
@@ -730,7 +1029,48 @@ pub fn render_clam_pearl_surface(size_px: u32) -> Option<gtk4::cairo::ImageSurfa
     .ok()
 }
 
-/// Paint a pre-rendered real Clam & Pearl SVG surface centered at `(cx, cy)` with `size` & `alpha`.
+/// Paint a cached procedural film/glass grain tile over `(0, 0, w, h)` at `opacity`.
+#[cfg(feature = "gtk")]
+pub fn paint_grain_overlay(
+    cr: &gtk4::cairo::Context,
+    tile: &gtk4::cairo::ImageSurface,
+    w: f64,
+    h: f64,
+    opacity: f64,
+) {
+    let a = opacity.clamp(0.0, 0.35);
+    if a <= 0.001 || w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let _ = cr.save();
+    let pat = gtk4::cairo::SurfacePattern::create(tile);
+    pat.set_extend(gtk4::cairo::Extend::Repeat);
+    pat.set_filter(gtk4::cairo::Filter::Fast);
+    cr.rectangle(0.0, 0.0, w, h);
+    cr.clip();
+    let _ = cr.set_source(&pat);
+    let _ = cr.paint_with_alpha(a);
+    let _ = cr.restore();
+}
+
+/// Pre-rasterize the real Cool Ambient Clam & Pearl vector SVG into a Cairo `ImageSurface`
+/// for smooth 60 FPS rendering in `juno-lock`'s 6.90s boot slingshot.
+#[cfg(feature = "gtk")]
+pub fn render_clam_pearl_surface(size_px: u32) -> Option<gtk4::cairo::ImageSurface> {
+    let side = size_px.max(16);
+    let rgba = rasterize_svg_rgba(CLAM_PEARL_SVG, side, side)?;
+    let argb = rgba_premul_to_cairo_argb32(&rgba);
+    gtk4::cairo::ImageSurface::create_for_data(
+        argb,
+        gtk4::cairo::Format::ARgb32,
+        side as i32,
+        side as i32,
+        (side as i32) * 4,
+    )
+    .ok()
+}
+
+/// Paint a pre-rendered real Clam & Pearl SVG surface centered at `(cx, cy)` with uniform `size` & `alpha`.
 #[cfg(feature = "gtk")]
 pub fn paint_clam_pearl_surface(
     cr: &gtk4::cairo::Context,
@@ -740,12 +1080,30 @@ pub fn paint_clam_pearl_surface(
     size: f64,
     alpha: f64,
 ) {
+    paint_clam_pearl_surface_scaled(cr, surface, cx, cy, size, 1.0, 1.0, alpha);
+}
+
+/// Paint a pre-rendered real Clam & Pearl SVG surface centered at `(cx, cy)` with non-uniform slingshot scale.
+#[cfg(feature = "gtk")]
+#[allow(clippy::too_many_arguments)]
+pub fn paint_clam_pearl_surface_scaled(
+    cr: &gtk4::cairo::Context,
+    surface: &gtk4::cairo::ImageSurface,
+    cx: f64,
+    cy: f64,
+    base_size: f64,
+    scale_x: f64,
+    scale_y: f64,
+    alpha: f64,
+) {
     let sw = surface.width().max(1) as f64;
     let sh = surface.height().max(1) as f64;
-    let scale = size / sw.max(sh);
+    let base = base_size / sw.max(sh);
+    let sx = (base * scale_x).max(0.01);
+    let sy = (base * scale_y).max(0.01);
     let _ = cr.save();
-    cr.translate(cx - (sw * scale) * 0.5, cy - (sh * scale) * 0.5);
-    cr.scale(scale, scale);
+    cr.translate(cx - (sw * sx) * 0.5, cy - (sh * sy) * 0.5);
+    cr.scale(sx, sy);
     let _ = cr.set_source_surface(surface, 0.0, 0.0);
     let _ = cr.paint_with_alpha(alpha.clamp(0.0, 1.0));
     let _ = cr.restore();
@@ -878,5 +1236,26 @@ mod tests {
     fn compact_css_disables_transitions() {
         let css = generate_liquid_glass_css(theme_by_key("sill"), true);
         assert!(css.contains("transition: none"));
+    }
+
+    #[test]
+    fn rgba_premul_to_cairo_argb32_preserves_cool_ambient_channels() {
+        // Cool Ambient pearl #5a5fd6 (0x5A, 0x5F, 0xD6, 0xFF) and shell #b6c0ff (0xB6, 0xC0, 0xFF, 0xFF)
+        let rgba = [0x5Au8, 0x5F, 0xD6, 0xFF, 0xB6, 0xC0, 0xFF, 0xFF];
+        let argb = rgba_premul_to_cairo_argb32(&rgba);
+        assert_eq!(argb.len(), 8);
+        let p0 = u32::from_ne_bytes([argb[0], argb[1], argb[2], argb[3]]);
+        let p1 = u32::from_ne_bytes([argb[4], argb[5], argb[6], argb[7]]);
+        assert_eq!(p0, 0xFF5A_5FD6);
+        assert_eq!(p1, 0xFFB6_C0FF);
+    }
+
+    #[test]
+    fn grain_tile_rgba_is_non_empty_and_deterministic() {
+        let g1 = generate_grain_tile_rgba(64);
+        let g2 = generate_grain_tile_rgba(64);
+        assert_eq!(g1.len(), 64 * 64 * 4);
+        assert_eq!(g1, g2);
+        assert!(g1.iter().any(|&b| b > 0));
     }
 }
