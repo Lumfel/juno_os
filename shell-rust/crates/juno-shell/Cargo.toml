@@ -1,0 +1,16 @@
+[package]
+name = "juno-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "juno-shell"
+path = "src/main.rs"
+
+[dependencies]
+juno-theme = { workspace = true, features = ["gtk"] }
+juno-config = { workspace = true }
+gtk4 = { workspace = true }
+gtk4-layer-shell = { workspace = true }
+chrono = { workspace = true }

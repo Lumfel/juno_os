@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/juno-theme",
+    "crates/juno-config",
+    "crates/juno-shell",
+    "crates/juno-lock",
+    "crates/jn",
+    "crates/devifer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libc = "0.2"
+gtk4 = { version = "0.9", features = ["v4_12"] }
+gtk4-layer-shell = "0.5"
+resvg = { version = "0.44", default-features = false }
+juno-theme = { path = "crates/juno-theme" }
+juno-config = { path = "crates/juno-config" }

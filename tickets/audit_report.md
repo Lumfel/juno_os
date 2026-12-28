@@ -1,3 +1,35 @@
+# Self-Audit Report — Phase 2 Rust Liquid Glass Shell Final Sign-Off (Solo Antigravity Mode)
+
+- **Verdict**: **PASS (Final Sign-Off — Workspace Build, Visual Parity & Live Debian 13.8 VM Verified)**
+- **Phase Audited**: Phase 2 — `shell-rust/` (`juno-shell`, `juno-lock`, `jn`, `devifer`, `juno-theme`, `juno-config`)
+- **Branch**: `phase-2-rust-shell`
+- **Operating Mode**: Solo Antigravity Mode (Codex CLI retired)
+- **Auditor**: **Gemini Neon (High)**
+- **Phase 3 Gate**: **UNLOCKED** — ready for `juno-bridge/` (`tickets/current_ticket.md`).
+
+## Phase 2 Automated Static Verification Results
+
+| # | Check | Status | Exact Verification Evidence |
+| :-: | :--- | :-: | :--- |
+| 1 | **`shell-rust/build-in-vm.sh`** | **PASS** | `bash -n` and `--dry-run` both exited `0` via Git Bash `5.3.9`. Installs Debian 13.8 deps (`libgtk-4-dev`, `libgtk4-layer-shell-dev`, `libcairo2-dev`, `libpam0g-dev`), builds/tests workspace, installs `/usr/local/bin/{juno-shell,juno-lock,jn,devifer,juno-shell-launch}`, and seeds TOMLs non-destructively. |
+| 2 | **TOML Manifests & Schemas** | **PASS** | `11/11` `.toml` files (`Cargo.toml` + `crates/*/Cargo.toml` + `schemas/*.toml`) parsed cleanly via Python `tomllib`. |
+| 3 | **Rust Static Syntax Scan** | **PASS** | Token-aware bracket/brace/paren scanner checked `18/18` `.rs` files with `0` errors. Zero `set_namespace` API drift calls. Removed minor unused `CStr`/`CString` import in `crates/juno-lock/src/pam.rs`. |
+| 4 | **10 Themes & Visual Rules** | **PASS** | All `10` official Juno themes (`paul`, `warm`, `golden`, `far`, `cool`, `sill`, `paris`, `mirage`, `lantern`, `cherry`) match `docs/juno_v2_feature_inventory.md`. Cool Ambient Clam & Pearl lock (`#5a5fd6` / `#b6c0ff`), `0.8px` border, `1.25px` stroke, `ALLOW_BOUNCY_OVERSHOOT = false`, and monochrome controls (`-`, `[]`, `x`) verified. |
+| 5 | **Control Panel-Only Settings** | **PASS** | Verified zero Settings buttons exist in `crates/juno-shell/src/bar.rs` or `dock.rs`; `Settings -> Command Panel` and `Settings -> Boot Settings` live exclusively inside `command_panel.rs`. |
+| 6 | **Boot 6.90s & PAM-Only Auth** | **PASS** | `BootTimeline` enforces `0–1300` slingshot, `1300–4300` uncluttered 10-theme wave cascade (`show_logo/wordmark/theme_pill/progress_bar = false`), `4300–6200` typing greeting, `6200–6900` lock fade. `pam.rs` uses Linux `libpam` FFI with `write_volatile` passphrase zeroization. |
+| 7 | **Zero Hardcoded Passwords / Secrets** | **PASS** | Regex scan across `shell-rust/` returned `0` hits; `jn /apg` enforces mandatory non-disableable `redact_secret`. |
+| 8 | **Two-Edition Profile Support** | **PASS** | `HardwareProfile::load_or_default()` reads `/etc/juno/hardware-profile.toml`; `celeron_compact` & `virtualbox` disable Cairo waves, ambient motion, video loops, and simplify boot animation. |
+| 9 | **LF Line Endings & `.bat` Guardrail** | **PASS** | `31/31` files in `shell-rust/` confirmed `0` CR bytes; `0` `.bat` files repo-wide. |
+| 10 | **Read-Only `vendor/juno_v2` & Scope** | **PASS** | `git -C vendor/juno_v2 status --short` returned empty. Only `shell-rust/`, `tickets/`, and `phase.md` touched. |
+| 11 | **VM Compile & Runtime Test** | **PASS** | Owner-verified inside Debian 13.8 VirtualBox VM (`Juno-OS-DEv`): `sudo bash shell-rust/build-in-vm.sh --skip-apt` completed in **`18.66s`** with **`0` errors, `0` warnings, and `15/15` unit tests passing**. Installed `/usr/local/bin/{juno-shell,juno-lock,jn,devifer,juno-shell-launch}` and seeded `~/.config/juno/*.toml`. Verified live inside `niri` Wayland: real 5-path Clam & Pearl vector SVG renders cleanly via `resvg`, native `Layer::Background` wallpaper, top bar, dock, Command Panel, Devifer, and `juno-lock` preview all launch cleanly. |
+
+### Minor Polish Note Logged for Phase 4 (Non-Blocking)
+- **`juno-lock` Lock Screen Card Polish**: Tone down `juno-lock`'s bright blue/cyan border tint and remove the `"Authenticate via Linux PAM"` subtitle so the lock card matches `juno_boot_sequence_draft.html` smoked glass minimalism.
+
+- **Signed**: **Gemini Neon (High)** — Phase 2 Final Self-Auditor
+
+---
+
 # Self-Audit Report — Phase 1 Final Sign-Off (Solo Antigravity Mode)
 
 - **Verdict**: **PASS (Final Sign-Off — Scripts, Configs & Live VirtualBox VM Verified)**

@@ -1,0 +1,15 @@
+[package]
+name = "devifer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "devifer"
+path = "src/main.rs"
+
+[dependencies]
+juno-theme = { workspace = true, features = ["gtk"] }
+juno-config = { workspace = true }
+gtk4 = { workspace = true }
+chrono = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "jn"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "jn"
+path = "src/main.rs"
+
+[dependencies]
+juno-config = { workspace = true }
