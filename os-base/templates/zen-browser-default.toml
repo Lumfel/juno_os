@@ -1,0 +1,55 @@
+# Juno OS 1.0 — Default Native Wayland Browser Configuration (Zen Browser)
+# Target OS: Debian 13.8 ("Trixie") amd64 + niri Wayland compositor
+#
+# Guardrail:
+# Zero passwords, sync tokens, or hardcoded user credentials belong in this file.
+
+schema_version = 1
+
+[browser]
+name = "Zen Browser"
+install_preference = ["flatpak", "appimage"]
+wayland_native = true
+
+[flatpak]
+app_id = "app.zen_browser.zen"
+remote = "flathub"
+desktop_file = "app.zen_browser.zen.desktop"
+install_command = ["flatpak", "install", "-y", "flathub", "app.zen_browser.zen"]
+launch_command = ["flatpak", "run", "app.zen_browser.zen"]
+# Enforce Wayland socket + audio; allow X11 fallback only if explicitly overridden
+override_command = [
+  "flatpak",
+  "override",
+  "--user",
+  "--socket=wayland",
+  "--env=MOZ_ENABLE_WAYLAND=1",
+  "--env=MOZ_DBUS_REMOTE=1",
+  "app.zen_browser.zen",
+]
+
+[appimage_fallback]
+enabled = true
+install_path = "~/Applications/zen-browser.AppImage"
+desktop_file = "zen-browser.desktop"
+launch_command = ["env", "MOZ_ENABLE_WAYLAND=1", "MOZ_DBUS_REMOTE=1", "~/Applications/zen-browser.AppImage"]
+
+[environment]
+MOZ_ENABLE_WAYLAND = "1"
+MOZ_DBUS_REMOTE = "1"
+
+[xdg_defaults]
+default_web_browser = "app.zen_browser.zen.desktop"
+mime_handlers = [
+  "text/html",
+  "application/xhtml+xml",
+  "x-scheme-handler/http",
+  "x-scheme-handler/https",
+]
+commands = [
+  ["xdg-settings", "set", "default-web-browser", "app.zen_browser.zen.desktop"],
+  ["xdg-mime", "default", "app.zen_browser.zen.desktop", "text/html"],
+  ["xdg-mime", "default", "app.zen_browser.zen.desktop", "application/xhtml+xml"],
+  ["xdg-mime", "default", "app.zen_browser.zen.desktop", "x-scheme-handler/http"],
+  ["xdg-mime", "default", "app.zen_browser.zen.desktop", "x-scheme-handler/https"],
+]

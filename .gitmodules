@@ -1,0 +1,3 @@
+[submodule "vendor/juno_v2"]
+	path = vendor/juno_v2
+	url = https://github.com/Lumfel/juno_v2.git

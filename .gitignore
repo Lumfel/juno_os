@@ -1,0 +1,5 @@
+isos/*.iso
+*.iso
+*.img
+*.vdi
+*.zip

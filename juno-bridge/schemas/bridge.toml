@@ -1,0 +1,154 @@
+# Juno OS <-> Juno v2 App Bridge Configuration Schema
+# Installed path on device: ~/.config/juno/bridge.toml
+# Consumed by: juno-bridge/ shared FastAPI daemon & frameless Tauri/WebKitGTK wrapper (Phase 2)
+#
+# SECURITY GUARDRAIL:
+# Loopback-only binding (127.0.0.1) is mandatory by default. Zero passwords stored here.
+
+schema_version = 1
+
+[backend]
+# Single shared local FastAPI process serving all open Juno v2 app windows.
+mode = "desktop"
+host = "127.0.0.1"
+# 0 = pick an ephemeral free loopback port and publish it in $XDG_RUNTIME_DIR/juno-bridge.json,
+# or pin to 8000 for deterministic local access.
+port = 8000
+runtime_state_file = "$XDG_RUNTIME_DIR/juno-bridge.json"
+allow_lan = false
+trusted_hosts = ["127.0.0.1", "localhost"]
+enforce_same_origin_csrf = true
+navigation_event = "juno:navigate-studio"
+theme_sync_enabled = true
+vendor_juno_v2_dir = "vendor/juno_v2"
+frontend_dist_dir = "juno-bridge/dist/frontend"
+ollama_url = "http://127.0.0.1:11434"
+reminder_interval_s = 15.0
+shutdown_on_window_close = false
+wal_checkpoint_on_exit = true
+
+[paths]
+# Linux-safe writable paths injected into vendor/juno_v2 create_app(...).
+# Keeps vendor/juno_v2 strictly read-only.
+db_path = "~/.local/share/juno/data/juno.db"
+dictionary_db_path = "~/.local/share/juno/data/dictionary.db"
+music_dir = "~/Music/Juno"
+gallery_dir = "~/Juno/Gallery"
+media_dir = "~/.local/share/juno/media"
+receipts_dir = "~/.local/share/juno/receipts"
+whisper_dir = "~/.local/share/juno/models/whisper"
+tts_dir = "~/.local/share/juno/models/tts"
+word_exports_dir = "~/Juno/Word"
+slides_exports_dir = "~/Juno/Slides"
+
+[chrome]
+# Flat Liquid Glass frameless window chrome matching the Control Panel.
+frameless = true
+monochrome_controls = true
+control_glyphs = ["-", "[]", "x"]
+border_px = 0.8
+icon_stroke_px = 1.25
+allow_bouncy_overshoot = false
+pywebview_api_shim = true
+# Golden Ratio (1 : 1.618) default window aspect ratio on Full Edition.
+golden_ratio_default = 1.618
+
+[performance]
+# Source of truth for active edition ("full_victus" | "celeron_compact").
+shell_config_path = "~/.config/juno/shell.toml"
+# Automatically suspend Three.js, particleStage, and ambient canvases on unfocused windows.
+suspend_3d_on_blur = true
+suspend_3d_on_hidden = true
+# When edition == "celeron_compact" in ~/.config/juno/shell.toml:
+celeron_disable_particles_3d = true
+celeron_disable_bg_3d_mode = true
+celeron_disable_ambient_canvas = true
+celeron_gallery_default_closet = true
+celeron_disable_planar_reflections = true
+celeron_compact_single_pane = true
+
+# ------------------------------------------------------------------
+# Frameless Multi-Window App Definitions (mapped to vendor/juno_v2 PageId)
+# ------------------------------------------------------------------
+
+[[apps]]
+id = "word"
+title = "Juno Word"
+page_id = "word"
+allow_multiple_windows = true
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "slides"
+title = "Juno Slides"
+page_id = "slides"
+allow_multiple_windows = true
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "gallery"
+title = "Juno Gallery"
+page_id = "gallery"
+allow_multiple_windows = false
+default_width = 1294
+default_height = 800
+celeron_force_closet = true
+
+[[apps]]
+id = "chat"
+title = "Juno Chat"
+page_id = "chat"
+allow_multiple_windows = false
+default_width = 1132
+default_height = 700
+
+[[apps]]
+id = "workspace"
+title = "Juno Tasks & Gantt"
+page_id = "workspace"
+allow_multiple_windows = false
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "ledger"
+title = "Juno Ledger"
+page_id = "ledger"
+allow_multiple_windows = false
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "storyboard"
+title = "Juno Storyboard"
+page_id = "word"
+initial_submode = "storyboard"
+allow_multiple_windows = true
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "study"
+title = "Juno Study"
+page_id = "study"
+allow_multiple_windows = false
+default_width = 1132
+default_height = 700
+
+[[apps]]
+id = "piano"
+title = "Juno Piano Studio"
+page_id = "piano"
+allow_multiple_windows = false
+default_width = 1294
+default_height = 800
+
+[[apps]]
+id = "translator"
+title = "Juno Translator"
+page_id = "translator"
+allow_multiple_windows = false
+default_width = 1132
+default_height = 700

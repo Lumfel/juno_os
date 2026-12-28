@@ -1,0 +1,122 @@
+# Juno OS Desktop Shell Configuration Schema
+# Installed path on device: ~/.config/juno/shell.toml
+# Edited exclusively via: Control Panel -> Settings (never taskbar or desktop icons)
+# Consumed by: shell-rust/ (Phase 3) and coordinated with juno-bridge/ (Phase 2)
+
+schema_version = 1
+
+[edition]
+# Allowed values: "full_victus" | "celeron_compact"
+# In "celeron_compact":
+# - Command Panel switches to compact single-tier layout
+# - All canvas waves, 3D particle/museum loops, live ambient canvases, video wallpaper loops,
+#   and window-open Liquid Wave washes are disabled automatically
+# - Loading drafts switch to instant flat fade
+active = "full_victus"
+
+[appearance]
+# Active theme key (must match one of the 10 canonical vendor/juno_v2 ThemeKeys).
+theme = "cool"
+# Allowed values: "auto" | "off" | "soft" | "strong"
+film_grain = "auto"
+# Allowed values: "follow" | "waves" | "aurora" | "stars" | "rain" | "lanterns" | "petals" | "off"
+background_motion = "follow"
+# Visual discipline tokens (immutable architectural defaults).
+glass_border_px = 0.8
+icon_stroke_px = 1.25
+monochrome_window_controls = true
+allow_bouncy_overshoot = false
+
+[wallpaper]
+# Built-in native wlr-layer-shell wallpaper layer (zero third-party wallpaper apps).
+# Allowed values: "theme" | "photo" | "video"
+# Note: celeron_compact forces "theme" or "photo" by default.
+mode = "theme"
+# Supported photo formats: .png, .jpg, .jpeg, .webp
+photo_path = ""
+# Supported looping video formats: .mp4, .webm (hardware-decoded on Wayland)
+video_path = ""
+pause_video_on_fullscreen = true
+pause_video_on_maximized = true
+pause_video_on_battery_saver = true
+mute_video = true
+celeron_force_static_default = true
+
+[control_panel]
+# Non-negotiable UX rule: Settings lives strictly under Control Panel top bar.
+settings_entry = "control_panel_only"
+allow_taskbar_settings_button = false
+allow_desktop_settings_shortcut = false
+allow_context_menu_settings = false
+# Settings -> Boot Settings persists to ~/.config/juno/boot.toml (shell-rust/schemas/boot.toml).
+boot_config_path = "~/.config/juno/boot.toml"
+
+[command_panel]
+# Lives under Control Panel -> Settings -> Command Panel.
+# Allowed orientations: "original" | "central" | "top_center"
+orientation = "original"
+# Allowed styles: "liquid_waves" | "empty_glass"
+panel_style = "liquid_waves"
+# Golden Ratio (1 : 1.618) Fibonacci slab in full_victus; single-tier compact in celeron_compact.
+golden_ratio_slab = true
+golden_ratio = 1.618
+compact_single_tier_on_celeron = true
+tile_gap_px = 10
+# Allowed transitions: "panes" | "ease"
+transition_style = "panes"
+# Allowed formats: "12h" | "24h"
+time_format = "12h"
+# Allowed modes: "reactive" | "static"
+battery_wave_mode = "reactive"
+live_waves = true
+night_light_enabled = false
+night_light_temp_k = 4500
+
+[taskbar]
+# 4-side dockable wlr-layer-shell bar. Vertical edges collapse text labels into an icon rail.
+# Allowed edges: "bottom" | "top" | "left" | "right"
+dock_edge = "bottom"
+vertical_rail_collapse_labels = true
+# Allowed styles: "juno_app_bar" | "minimal_dock"
+style = "juno_app_bar"
+show_weather_chip = true
+show_juno_pill = true
+
+[desktop_display]
+# Controlled via Right-Click Desktop Context Menu -> Display sub-dropdown.
+show_desktop_icons = false
+# Allowed sizes: "small" | "medium" | "large"
+icon_size = "medium"
+show_desktop_clock = true
+# Allowed monitor modes: "extend" | "mirror"
+external_monitor_mode = "extend"
+# Dock edge selector is also surfaced inside Right-Click -> Display sub-dropdown.
+expose_taskbar_dock_edge = true
+
+[loading]
+# Architectural loading transitions (auto-bypassed to instant flat fade in celeron_compact).
+# Skeleton Drafts:
+# 1 = "liquid_shimmer"     (0.8px glass blocks + 1.1s linear specular sweep)
+# 2 = "architectural_wire" (0.8px transparent wireframes pulsing calmly)
+# 3 = "golden_cascade"     (1 : 1.618 staggered grid placeholders, 90ms stagger)
+skeleton_draft = "liquid_shimmer"
+
+# Anticipation Drafts:
+# 1 = "glass_shutter"      (clip-path hairline aperture draw-in, 260ms ease-out)
+# 2 = "horizon_glide"      (12px upward micro-slide + opacity settle, 240ms, zero overshoot)
+# 3 = "refraction_focus"   (optical blur 8px -> 0px focus settle, 280ms)
+anticipation_draft = "glass_shutter"
+
+# Rising theme-synced Liquid Wave wash when opening apps/Terminal (disabled in celeron_compact).
+window_open_wave_wash = true
+# Automatically bypass skeleton shimmer, anticipation slide/blur, and wave wash on Celeron Compact.
+celeron_instant_flat_fade = true
+
+[devifer]
+# Dedicated 3-pane code-project explorer (`jn /devifer`).
+notes_store = "~/.local/share/juno/devifer/notes.toml"
+enable_deadline_notifications = true
+boot_command_panel_takeover = true
+default_sort = "recently_saved"
+show_left_notes_pane = true
+show_right_folders_pane = true

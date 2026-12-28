@@ -1,0 +1,14 @@
+# Juno OS 1.0 — Portable USB 3.0+ External HDD fstab Template (External Drive 2)
+# Install path: /etc/fstab
+#
+# Guardrails (rules.md):
+# - Use ext4 + noatime (AVOID btrfs CoW seek overhead on spinning USB HDDs).
+# - Plug External Drive 2 directly into a laptop USB 3.0+ port (no unpowered hubs).
+# - Do NOT add a disk-backed swapfile/swap partition here — zram (zstd) handles swap.
+# - STRICT ISOLATION: ZERO internal Windows / NTFS partitions are ever listed here.
+#
+# Replace placeholders on-device using UUIDs from: blkid
+
+# <file system>                         <mount point>  <type>  <options>                        <dump> <pass>
+UUID=<REPLACE_WITH_JUNO_EXT4_ROOT_UUID> /              ext4    defaults,noatime,errors=remount-ro 0      1
+UUID=<REPLACE_WITH_JUNO_EFI_VFAT_UUID>  /boot/efi      vfat    defaults,umask=0077,noatime      0      2

@@ -1,0 +1,36 @@
+# Juno OS 1.0 — Internal Windows SSD Isolation (udev rules template)
+# Install path: /etc/udev/rules.d/99-juno-hide-windows-drives.rules
+#
+# Guardrail (rules.md):
+# - Omit ALL internal NTFS / Windows partitions from /etc/fstab (zero auto-mount).
+# - Hide internal Windows SSD partitions from udisks2, polkit prompts, and Juno File Explorer.
+# - Apply on-device in Phase 1/5, then run:
+#     sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=block
+# - Verify with: lsblk -f && udisksctl dump | grep -E "Device:|HintIgnore"
+
+# Only evaluate block partition/disk events
+SUBSYSTEM!="block", GOTO="juno_hide_windows_end"
+ENV{DEVTYPE}!="partition", GOTO="juno_hide_windows_end"
+
+# Never hide Juno OS USB-attached drives here (External Drive 2 boots over USB 3.0+ as ext4)
+ENV{ID_BUS}=="usb", GOTO="juno_hide_windows_end"
+
+# Hide all internal NTFS partitions (SATA / NVMe / eMMC)
+ENV{ID_FS_TYPE}=="ntfs", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+# Hide internal BitLocker-encrypted Windows volumes
+ENV{ID_FS_TYPE}=="BitLocker", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+# Hide internal Microsoft Reserved Partition (MSR)
+ENV{ID_PART_ENTRY_TYPE}=="e3c9e316-0b5c-4db8-817d-f92df00215ae", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+# Hide internal Windows Recovery Environment (WinRE) partitions
+ENV{ID_PART_ENTRY_TYPE}=="de94bba4-06d1-4d40-a16a-bfd50179d6ac", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+# Hide internal Windows EFI System Partition (ESP) on non-USB disks
+ENV{ID_PART_ENTRY_TYPE}=="c12a7328-f81f-11d2-ba4b-00a0c93ec93b", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+# Optional Phase 5 pin: lock out a specific internal Windows SSD by PARTUUID or disk serial.
+# ENV{ID_PART_ENTRY_UUID}=="<REPLACE_WITH_INTERNAL_WINDOWS_PARTUUID>", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+
+LABEL="juno_hide_windows_end"

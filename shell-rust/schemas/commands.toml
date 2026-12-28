@@ -1,0 +1,112 @@
+# Juno OS Personal Terminal Commands & Devifer Schema
+# Installed path on device: ~/.config/juno/commands.toml
+# Consumed by: Juno OS Terminal (jn CLI, ? Guide, inline Auto-Search) and Devifer Explorer (Phase 3)
+#
+# SECURITY GUARDRAIL:
+# NEVER store raw API keys, tokens, or passwords in this file.
+# `jn /apg` only inspects provider presence and MUST redact all secret keys before display.
+
+schema_version = 1
+
+[namespace]
+# Personal command prefix surfaced in `? Guide` and filter-as-you-type Auto-Search.
+prefix = "jn"
+surface_in_guide = true
+auto_search = true
+tab_autocomplete = true
+
+[terminal_ux]
+# Flat theme-synced Terminal window (zero bubbly rounding).
+# Output lines reveal staggered one-by-one (~75ms micro pop-out).
+line_popout_interval_ms = 75
+# Single continuous end-to-end rounded pill (border-radius: 999px) with theme-synced liquid wave fill.
+progress_bar_style = "rounded_liquid_wave"
+# Rising theme-synced Liquid Wave wash on Terminal open (auto-disabled in celeron_compact).
+open_wave_wash = true
+
+[dev_projects]
+# Directories scanned by `jn /dev git` and indexed inside Devifer (`jn /devifer`).
+scan_roots = ["~/Dev"]
+max_scan_depth = 2
+# Empty string means Devifer prompts with the "Open With" dropdown until a default editor is chosen.
+default_editor = ""
+prompt_open_with_when_unset = true
+# Local persistent store for Devifer per-project Dev Notes, reminders, deadlines, and boot takeover
+# (see schema: shell-rust/schemas/devifer-notes.toml).
+notes_store = "~/.local/share/juno/devifer/notes.toml"
+
+# Registered code editors surfaced in Devifer's "Default Editor" & "Open With" dropdown.
+[[dev_projects.editors]]
+id = "code"
+label = "VS Code"
+command = "code"
+args = ["{project_path}"]
+
+[[dev_projects.editors]]
+id = "zed"
+label = "Zed"
+command = "zed"
+args = ["{project_path}"]
+
+[[dev_projects.editors]]
+id = "nvim"
+label = "Neovim (Juno Terminal)"
+command = "nvim"
+args = ["{project_path}"]
+run_in_terminal = true
+
+[api_inspector]
+# Used by `jn /apg` to display installed/configured AI providers cleanly.
+# Redaction is mandatory and non-disableable in production builds.
+redact_secrets = true
+never_print_raw_secrets = true
+env_vars_only_presence = true
+redaction_style = "prefix_mask_suffix4"
+ollama_endpoint = "http://127.0.0.1:11434"
+# Environment variable NAMES to probe for presence only (values are never written to disk or printed raw).
+probe_env_vars = [
+  "GEMINI_API_KEY",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+]
+
+# ------------------------------------------------------------------
+# Built-in `jn` Personal Commands (surfaced in `? Guide` & Auto-Search)
+# ------------------------------------------------------------------
+
+[[commands]]
+id = "dev-git"
+trigger = "jn /dev git"
+category = "dev"
+description = "List local code projects, active git branches, and GitHub remote URLs"
+handler = "builtin:dev_git"
+show_in_guide = true
+
+[[commands]]
+id = "apg"
+trigger = "jn /apg"
+category = "ai"
+description = "List installed and configured AI APIs and local providers (secret keys redacted)"
+handler = "builtin:apg_list"
+redact_output = true
+show_in_guide = true
+
+[[commands]]
+id = "devifer"
+trigger = "jn /devifer"
+category = "dev"
+description = "Launch Devifer — 3-pane Liquid Glass code-project explorer with Dev Notes & deadlines"
+handler = "builtin:launch_devifer"
+show_in_guide = true
+
+# ------------------------------------------------------------------
+# Example User-Extensible Personal Command (uncomment to enable)
+# ------------------------------------------------------------------
+# [[commands]]
+# id = "juno-health"
+# trigger = "jn /health"
+# category = "system"
+# description = "Check local Juno v2 FastAPI backend health on 127.0.0.1"
+# exec = "curl"
+# args = ["-fsS", "http://127.0.0.1:8000/api/health"]
+# show_in_guide = true

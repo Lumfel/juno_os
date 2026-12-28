@@ -1,0 +1,112 @@
+# Juno OS Devifer Project Notes, Reminders & Boot Takeover Schema
+# Installed path on device: ~/.local/share/juno/devifer/notes.toml
+# Consumed by: shell-rust/crates/juno-devifer (`jn /devifer`), native notification daemon,
+#              and Boot Command Panel Dev Notes takeover (Phase 3 / Phase 4)
+#
+# SECURITY GUARDRAIL:
+# Never store passwords, API keys, access tokens, or raw secrets inside Dev Notes.
+
+schema_version = 1
+
+[metadata]
+# ISO-8601 UTC timestamp of the last local write to this store.
+updated_at = "2026-12-28T00:00:00Z"
+# Linked shell/CLI schemas for Default Editor registry and Boot takeover toggle.
+commands_config = "~/.config/juno/commands.toml"
+boot_config = "~/.config/juno/boot.toml"
+
+[editor_integration]
+# Default Editor / Open With dropdown behavior inside Devifer's Center pane.
+# Empty string prompts with the "Open With" dropdown until the user picks a default editor.
+default_editor = ""
+prompt_open_with_when_unset = true
+remember_per_project_override = true
+# Editor definitions (code, zed, nvim, etc.) are read from [[dev_projects.editors]] in commands.toml.
+sync_with_commands_toml = true
+
+[notifications]
+# Native OS desktop notification triggers for Devifer reminders and ISO-8601 deadlines.
+enabled = true
+backend = "org.freedesktop.Notifications"
+app_name = "Devifer"
+# Polling interval (seconds) for evaluating upcoming reminders/deadlines while session is active.
+check_interval_s = 60
+# Default lead times before deadline_at (minutes): 24h, 1h, 15m.
+default_lead_minutes = [1440, 60, 15]
+# 0 = do not repeatedly nag after an overdue notification has fired once per session.
+overdue_repeat_minutes = 0
+# Clicking a desktop notification launches or focuses Devifer on the matching project.
+click_action = "open_devifer_project"
+quiet_on_fullscreen = true
+respect_dnd = true
+
+[notifications.urgency_by_priority]
+low = "low"
+normal = "normal"
+high = "critical"
+critical = "critical"
+
+[boot_takeover]
+# Whole-panel Boot Command Panel Dev Notes takeover.
+# When active notes/reminders/deadlines qualify on boot, the entire Command Panel opens covered
+# as a single unified Dev Notes overlay.
+enabled = true
+cover_whole_command_panel = true
+# Allowed values: "active_or_upcoming" | "deadlines_only" | "pinned_only" | "always"
+trigger_when = "active_or_upcoming"
+upcoming_window_hours = 72
+include_overdue = true
+max_visible_cards = 8
+# Clicking any note card launches Devifer directly on that project_id.
+click_note_action = "open_devifer_on_project"
+# Dismissing returns cleanly to the normal Command Panel (Golden Ratio or Celeron Compact).
+dismiss_action = "reveal_command_panel"
+# Allowed values: "next_boot" | "next_boot_or_new_urgent" | "session"
+dismiss_persists_until = "next_boot_or_new_urgent"
+# Architectural discipline: flat 0.8px Liquid Glass, monochrome controls, no wave loops on Celeron.
+monochrome_glass_surface = true
+disable_wave_loops_on_celeron = true
+
+[recent_activity]
+# Right pane of Devifer: Recently Saved / Recently Opened + All Project Folders with descriptions.
+max_recently_saved = 12
+max_recently_opened = 12
+show_folder_descriptions = true
+# Allowed values: "name_asc" | "recently_saved" | "recently_opened"
+sort_all_folders = "name_asc"
+
+# ------------------------------------------------------------------
+# Example Project Registry Entry (uncomment or let Devifer populate on scan)
+# ------------------------------------------------------------------
+# [[projects]]
+# id = "sample-app"
+# name = "sample-app"
+# path = "~/Dev/sample-app"
+# description = "Short folder description shown in Devifer's Right pane."
+# git_remote = "https://github.com/example/sample-app"
+# default_editor = ""          # Empty inherits [editor_integration].default_editor
+# last_opened_at = "2026-12-28T00:00:00Z"
+# last_saved_at = "2026-12-28T00:00:00Z"
+# pinned = false
+
+# ------------------------------------------------------------------
+# Example Per-Project Dev Note & Deadline Entry
+# ------------------------------------------------------------------
+# [[notes]]
+# id = "note-0001"
+# project_id = "sample-app"
+# project_path = "~/Dev/sample-app"
+# title = "Finish Wayland IPC test"
+# body = "Verify notification click focuses Devifer on this project."
+# tags = ["wayland", "ipc"]
+# priority = "normal"          # "low" | "normal" | "high" | "critical"
+# status = "active"            # "active" | "done" | "snoozed" | "archived"
+# pinned = true
+# show_in_boot_takeover = true
+# editor_override = ""         # Optional editor id from commands.toml [[dev_projects.editors]]
+# created_at = "2026-12-28T00:00:00Z"
+# updated_at = "2026-12-28T00:00:00Z"
+# deadline_at = "2027-01-05T18:00:00Z"   # ISO-8601 timestamp or "" if no deadline
+# reminder_at = "2027-01-05T17:00:00Z"   # ISO-8601 timestamp or "" if no explicit reminder
+# notify_lead_minutes = [1440, 60]
+# notified_offsets = []

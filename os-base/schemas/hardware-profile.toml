@@ -1,0 +1,72 @@
+# Juno OS Hardware Profile, Storage & Isolation Schema
+# Reference contract for os-base/ provisioning (Phases 1 and 5).
+#
+# SECURITY GUARDRAIL:
+# Zero passwords or account credentials belong in this file.
+
+schema_version = 1
+
+[os]
+name = "Juno OS"
+version = "1.0"
+base_distro = "debian-13-trixie"
+arch = "amd64"
+netinst_iso = "isos/debian-13.8.0-amd64-netinst.iso"
+compositor = "niri"
+super_key_binding = "Super_L"
+
+[storage]
+# Portable USB 3.0+ External HDD (External Drive 2) defaults.
+filesystem = "ext4"
+mount_options = ["defaults", "noatime"]
+avoid_btrfs_cow = true
+timeshift_mode = "rsync"
+direct_usb3_port_required = true
+
+[memory]
+# Enabled on ALL machines (Victus 16 GB and Celeron 4 GB) to eliminate USB HDD swap thrashing.
+zram_enabled = true
+zram_compression = "zstd"
+vm_swappiness = 10
+
+[isolation]
+# Strict internal Windows SSD protection.
+omit_internal_ntfs_from_fstab = true
+udev_udisks_ignore = true
+udev_rule_path = "/etc/udev/rules.d/99-juno-hide-windows-drives.rules"
+
+[firewall]
+tool = "ufw"
+default_incoming = "deny"
+default_outgoing = "allow"
+allow_tailscale = true
+tailscale_interface = "tailscale0"
+tailscale_udp_port = 41641
+
+[xdg_dirs]
+downloads = "~/Downloads"
+documents = "~/Documents"
+juno_root = "~/Juno"
+juno_word = "~/Juno/Word"
+juno_slides = "~/Juno/Slides"
+juno_gallery = "~/Juno/Gallery"
+
+[profiles.full_victus]
+description = "HP Victus (16 GB RAM, RTX 4050) — Golden Ratio Full Edition"
+ram_budget_idle_mb = 500
+ram_budget_office_mb = 1100
+ram_budget_browser_suite_mb = 2800
+edition = "full_victus"
+enable_3d_effects = true
+enable_video_wallpapers = true
+hp_wmi_fan_control = true
+fan_modes = ["auto", "full"]
+
+[profiles.celeron_compact]
+description = "Intel Celeron Laptop (4 GB RAM) — Celeron Compact Edition"
+ram_budget_idle_mb = 400
+ram_budget_office_mb = 900
+edition = "celeron_compact"
+enable_3d_effects = false
+enable_video_wallpapers = false
+hp_wmi_fan_control = false

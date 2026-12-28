@@ -1,0 +1,108 @@
+# Juno OS Boot & Lock Configuration Schema
+# Installed path on device: ~/.config/juno/boot.toml
+# Edited exclusively via: Control Panel -> Settings -> Boot Settings
+# Consumed by: Plymouth boot splash + greetd Liquid Glass lock screen (Phase 4)
+#
+# SECURITY GUARDRAIL:
+# Zero passwords, PINs, or PAM hashes are ever stored in this file.
+# Account passphrases are set and verified strictly on-device via Linux PAM.
+
+schema_version = 1
+
+[boot]
+# Master toggle for the animated boot sequence.
+# Automatically simplified to a lightweight static splash in `celeron_compact` edition.
+enabled = true
+
+# Finalized total boot animation budget in milliseconds (must remain strictly < 7000 ms).
+total_duration_ms = 6900
+
+# Final Landing Boot Theme selected from the 10 canonical vendor/juno_v2 ThemeKeys:
+# "paul"    -> Paul's Blue (Paul Deep)
+# "warm"    -> Warm Hue (Warm Dusk)
+# "golden"  -> Golden Shadows (Golden Hour)
+# "far"     -> Far Side (Far Horizon)
+# "cool"    -> Cool Ambient
+# "sill"    -> Window Sill (light mode)
+# "paris"   -> Raining Paris (Paris Rain)
+# "mirage"  -> Sleep Mirage (Mirage Mono)
+# "lantern" -> Japanese Lantern (Lantern)
+# "cherry"  -> Cherry Bough
+final_landing_theme = "cool"
+
+# Personal display name typed at the end of the boot greeting:
+# "Welcome" -> "To" -> "JUNO" -> [owner_display_name]
+# Leave blank to end the greeting cleanly at "JUNO".
+owner_display_name = ""
+
+# Slingshot pull-back physics preset for Stage 1 (0.00s - 1.30s):
+# Allowed values: "subtle" | "snappy" | "deep"
+slingshot_tension = "snappy"
+
+# Wave cascade motion preset for Stage 2 (1.30s - 4.30s):
+# Allowed values: "calm" | "liquid" | "surge"
+wave_energy = "liquid"
+
+# Automatically bypass multi-wave animation loops when running Intel Celeron Compact Edition.
+celeron_auto_simplify = true
+
+[emblem]
+# Authentic Clam & Pearl SVG geometry (JUNO_logo.svg, viewBox 0 0 59.11 61.82).
+# Non-negotiable visual rule: emblem colors stay locked to Cool Ambient across all 10 themes.
+locked_to_cool_ambient = true
+pearl_hex = "#5a5fd6"
+shell_hex = "#b6c0ff"
+
+[stages]
+# Stage 1 (0.00s - 1.30s): Clam & Pearl appears, compresses in slingshot pull-back, launches off-screen.
+slingshot_start_ms = 0
+slingshot_end_ms = 1300
+
+# Stage 2 (1.30s - 4.30s, exact 3.0s): Uncluttered 10-theme bottom-to-top liquid wave cascade
+# with soft segmented small trailing wave lines behind the main wave, landing on final_landing_theme.
+wave_cascade_start_ms = 1300
+wave_cascade_end_ms = 4300
+wave_cascade_uncluttered = true
+wave_cascade_trailing_lines = true
+wave_cascade_show_logo = false
+wave_cascade_show_wordmark = false
+wave_cascade_show_theme_pill = false
+wave_cascade_show_progress_bar = false
+wave_cascade_theme_order = [
+  "paul",
+  "warm",
+  "golden",
+  "far",
+  "cool",
+  "sill",
+  "paris",
+  "mirage",
+  "lantern",
+  "cherry",
+]
+
+# Stage 3 (4.30s - 6.20s): Centered sequential typing greeting.
+greeting_start_ms = 4300
+greeting_end_ms = 6200
+greeting_tokens = ["Welcome", "To", "JUNO"]
+
+# Stage 4 (6.20s - 6.90s): Smooth fade into Liquid Glass greetd lock screen.
+lock_fade_start_ms = 6200
+lock_fade_end_ms = 6900
+
+[lock_screen]
+# Display manager / greeter integration.
+greeter = "greetd"
+# Visual feedback only: animated pearl-dot entry, invalid-entry tremor shimmer, liquid wave unlock sweep.
+passphrase_style = "pearl_dots"
+invalid_tremor_shimmer = true
+unlock_wave_sweep = true
+show_live_clock = true
+show_clam_pearl_badge = true
+# Progress bar rendered on boot fallback / system tasks (border-radius: 999px liquid wave pill).
+progress_bar_style = "rounded_liquid_wave"
+
+[boot_notes_takeover]
+# When active Devifer dev notes or deadlines exist on boot, cover the Command Panel as a single
+# unified Dev Notes panel (click a note box to jump to Devifer on that project, or dismiss to Command Panel).
+enabled = true

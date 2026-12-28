@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno OS — Golden Ratio Command Panel &amp; Devifer Workbench</title>
+  <style>
+    :root {
+      --bg-a: #090b22;
+      --bg-b: #121742;
+      --bg-c: #1d255e;
+      --accent: #5a5fd6;
+      --accent-soft: rgba(90, 95, 214, 0.24);
+      --accent-bright: #b6c0ff;
+      --pane: rgba(12, 16, 38, 0.78);
+      --pane-solid: rgba(10, 13, 31, 0.92);
+      --pane-hover: rgba(182, 192, 255, 0.08);
+      --border: rgba(182, 192, 255, 0.16);
+      --border-strong: rgba(182, 192, 255, 0.32);
+      --text: #eef1ff;
+      --muted: rgba(226, 232, 255, 0.62);
+      --dim: rgba(226, 232, 255, 0.38);
+      --warn: #e8a117;
+      --danger: #e25d6c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 22% 18%, var(--bg-c), var(--bg-b) 44%, var(--bg-a) 100%);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .ambient-grid {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(182, 192, 255, 0.024) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(182, 192, 255, 0.024) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(circle at 50% 45%, black 35%, transparent 90%);
+    }
+
+    .app-shell {
+      position: relative; z-index: 2;
+      width: 100%; height: 100%;
+      display: flex; flex-direction: column;
+      padding: 12px 14px 14px;
+      gap: 10px;
+    }
+
+    /* Top Mode Switcher Bar */
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+      padding: 7px 14px; border-radius: 13px;
+      background: var(--pane);
+      border: 0.8px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+
+    .brand-pill {
+      display: inline-flex; align-items: center; gap: 9px;
+      font-size: 12.5px; font-weight: 500; letter-spacing: 0.04em;
+    }
+    .brand-tag {
+      font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--accent-bright);
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft);
+      border: 0.8px solid rgba(182, 192, 255, 0.24);
+    }
+
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .glass-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5.5px 12px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 0.8px solid var(--border);
+      color: var(--text); font-size: 11.5px; font-weight: 500;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s;
+    }
+    .glass-btn:hover { background: var(--pane-hover); border-color: var(--border-strong); }
+    .glass-btn.active, .glass-btn.primary {
+      background: rgba(90, 95, 214, 0.36);
+      border-color: rgba(182, 192, 255, 0.45);
+    }
+    .glass-btn.primary:hover { background: rgba(90, 95, 214, 0.5); }
+
+    .stage-area {
+      position: relative; flex: 1; min-height: 0;
+      display: flex; align-items: stretch; justify-content: center;
+    }
+
+    /* ============================================================
+       VIEW 1: AUTHENTIC GOLDEN RATIO COMMAND PANEL + BOOT OVERLAY
+       ============================================================ */
+    .command-panel-wrap {
+      position: relative;
+      width: min(1060px, 100%);
+      height: 100%;
+      border-radius: 18px;
+      background: var(--pane);
+      border: 0.8px solid var(--border);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      overflow: hidden;
+      display: none; flex-direction: column;
+    }
+    .command-panel-wrap.visible { display: flex; }
+
+    /* Minimal Control Panel Top Bar (Settings strictly inside Control Panel) */
+    .cp-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 18px;
+      border-bottom: 0.8px solid var(--border);
+      background: rgba(8, 11, 28, 0.45);
+    }
+    .cp-topbar-left { display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-bright); }
+    .cp-topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    /* Authentic Golden Ratio (1 : 1.618) Fibonacci Grid */
+    .golden-grid {
+      flex: 1; min-height: 0;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1.618fr 1fr;
+      gap: 12px;
+    }
+
+    /* Phi-1: Hero Liquid Waves Slab */
+    .phi-hero {
+      position: relative; overflow: hidden;
+      border-radius: 16px;
+      border: 0.8px solid var(--border);
+      background: linear-gradient(160deg, rgba(28, 36, 92, 0.55), rgba(10, 13, 34, 0.78));
+      padding: 20px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    #cpWaveCanvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 0; opacity: 0.75;
+    }
+    .phi-hero-content { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
+    .cp-conn-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .conn-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 11px; border-radius: 999px;
+      background: rgba(10, 13, 32, 0.55);
+      border: 0.8px solid var(--border);
+      font-size: 11px; color: var(--text);
+    }
+    .conn-dot { width: 6px; height: 6px; border-radius: 50%; background: #5cd6a8; box-shadow: 0 0 8px #5cd6a8; }
+
+    .cp-clock-big {
+      font-size: clamp(46px, 6vw, 68px); font-weight: 200; letter-spacing: 0.04em; line-height: 1;
+      text-shadow: 0 4px 24px rgba(90, 95, 214, 0.35);
+    }
+    .cp-weather-row { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+
+    /* Right Fibonacci Column: Phi-2 (Hub) + Bottom Golden Spiral (Phi-3..6) */
+    .phi-right {
+      display: grid;
+      grid-template-rows: 1.618fr 1fr;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    /* Phi-2: Controls / Tasks / Calendar Hub */
+    .phi-hub {
+      border-radius: 16px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+      min-height: 0;
+    }
+    .hub-tabs {
+      display: flex; gap: 4px; padding: 3px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04); border: 0.8px solid var(--border);
+    }
+    .hub-tab {
+      flex: 1; padding: 5px 8px; border-radius: 999px; border: none;
+      background: transparent; color: var(--muted); font-size: 11px; cursor: pointer;
+    }
+    .hub-tab.active { background: var(--accent-soft); color: var(--text); }
+    .hub-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .quick-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .q-tile {
+      padding: 10px 12px; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 0.8px solid var(--border);
+      color: var(--text); text-align: left; cursor: pointer;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .q-tile.on { background: rgba(90, 95, 214, 0.24); border-color: rgba(182, 192, 255, 0.42); }
+    .q-tile-name { font-size: 11.5px; font-weight: 500; }
+    .q-tile-sub { font-size: 10px; color: var(--muted); }
+
+    /* Bottom Golden Spiral: Phi-4/5/6 (Date/Day/Month) + Phi-3 (Power Ring) */
+    .phi-bottom {
+      display: grid; grid-template-columns: 1.618fr 1fr; gap: 12px; min-height: 0;
+    }
+    .phi-date-stack {
+      display: grid; grid-template-rows: 1fr 1fr; gap: 8px;
+    }
+    .phi-mini-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .phi-tile {
+      border-radius: 13px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      padding: 10px 12px;
+      display: flex; flex-direction: column; justify-content: center;
+    }
+    .phi-tile-k { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    .phi-tile-v { font-size: 18px; font-weight: 400; margin-top: 2px; }
+
+    .phi-power {
+      border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; transition: background 0.16s, border-color 0.16s;
+    }
+    .phi-power:hover { background: var(--pane-hover); border-color: var(--border-strong); }
+    .power-ring {
+      width: 48px; height: 48px; border-radius: 50%;
+      border: 1.5px solid rgba(182, 192, 255, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; color: var(--accent-bright);
+      box-shadow: inset 0 0 14px rgba(90, 95, 214, 0.35);
+    }
+
+    /* Whole-Panel Boot Dev Notes Takeover Overlay */
+    .boot-notes-overlay {
+      position: absolute; inset: 0; z-index: 8;
+      background: rgba(9, 12, 31, 0.95);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      display: flex; flex-direction: column;
+      padding: 20px 22px; gap: 14px;
+      transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .boot-notes-overlay.dismissed {
+      opacity: 0; pointer-events: none;
+      transform: translateY(-14px);
+    }
+    .overlay-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      padding-bottom: 12px; border-bottom: 0.8px solid var(--border);
+    }
+    .overlay-eyebrow { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent-bright); }
+    .overlay-title { font-size: 19px; font-weight: 500; margin-top: 2px; }
+    .overlay-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .boot-notes-grid {
+      flex: 1; min-height: 0; overflow-y: auto;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 12px; align-content: start;
+    }
+    .boot-note-card {
+      text-align: left; width: 100%;
+      padding: 15px 16px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 0.8px solid var(--border);
+      color: var(--text); cursor: pointer;
+      display: flex; flex-direction: column; gap: 8px;
+      transition: background 0.16s, border-color 0.16s, transform 0.16s;
+    }
+    .boot-note-card:hover {
+      background: rgba(90, 95, 214, 0.18);
+      border-color: rgba(182, 192, 255, 0.45);
+      transform: translateY(-1px);
+    }
+    .note-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .note-proj-badge {
+      font-size: 10.5px; font-weight: 600; color: var(--accent-bright);
+      padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); border: 0.8px solid rgba(182, 192, 255, 0.25);
+    }
+    .note-deadline-pill {
+      font-size: 10px; padding: 2px 8px; border-radius: 999px;
+      border: 0.8px solid rgba(232, 161, 23, 0.35);
+      color: #f6c453; background: rgba(232, 161, 23, 0.12);
+    }
+    .note-deadline-pill.urgent {
+      border-color: rgba(226, 93, 108, 0.42);
+      color: #ff99a4; background: rgba(226, 93, 108, 0.14);
+    }
+    .note-card-title { font-size: 14px; font-weight: 500; }
+    .note-card-body { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .note-card-cta {
+      margin-top: auto; padding-top: 6px;
+      border-top: 0.8px solid rgba(182, 192, 255, 0.1);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: var(--accent-bright);
+    }
+
+    /* ============================================================
+       VIEW 2: DEVIFER — VS CODE-INSPIRED LIQUID GLASS WORKBENCH
+       Left: Activity Bar + Dev Notes | Center: Project | Right: Recently Saved + Descriptions
+       ============================================================ */
+    .devifer-window {
+      width: min(1320px, 100%);
+      height: 100%;
+      border-radius: 16px;
+      background: var(--pane);
+      border: 0.8px solid var(--border);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    .devifer-window.visible { display: flex; }
+
+    /* VS Code-Style Top Workbench Titlebar with Centered Search & Layout Toggles */
+    .wb-titlebar {
+      display: grid; grid-template-columns: 1fr minmax(220px, 420px) 1fr;
+      align-items: center; gap: 10px;
+      padding: 7px 12px;
+      background: rgba(7, 10, 24, 0.72);
+      border-bottom: 0.8px solid var(--border);
+    }
+    .wb-menu-left { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+    .wb-cmd-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; color: var(--accent-bright);
+      padding: 2px 8px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04); border: 0.8px solid var(--border);
+    }
+    .wb-search {
+      width: 100%; padding: 5px 12px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 0.8px solid var(--border);
+      color: var(--text); font-size: 11.5px; text-align: center; outline: none;
+    }
+    .wb-search:focus { border-color: rgba(182, 192, 255, 0.45); text-align: left; }
+
+    .wb-right-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .pane-toggle-group {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 4px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.035); border: 0.8px solid var(--border);
+    }
+    .icon-toggle {
+      width: 24px; height: 22px; border-radius: 5px; border: none;
+      background: transparent; color: var(--muted); font-size: 11px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .icon-toggle.active, .icon-toggle:hover { background: var(--accent-soft); color: var(--text); }
+
+    .mono-win-controls {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 5px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04); border: 0.8px solid var(--border);
+    }
+    .mono-ctrl-btn {
+      width: 20px; height: 20px; border-radius: 50%; border: none;
+      background: transparent; color: var(--muted); font-size: 12px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .mono-ctrl-btn:hover { background: var(--pane-hover); color: var(--text); }
+
+    /* Workbench Main Grid: Activity Rail (46px) | Left Notes (280px) | Center Main (1fr) | Right Recently Saved (320px) */
+    .wb-body {
+      flex: 1; min-height: 0;
+      display: grid;
+      grid-template-columns: 46px 280px minmax(0, 1fr) 320px;
+    }
+    .wb-body.hide-left { grid-template-columns: 46px 0px minmax(0, 1fr) 320px; }
+    .wb-body.hide-right { grid-template-columns: 46px 280px minmax(0, 1fr) 0px; }
+    .wb-body.hide-left.hide-right { grid-template-columns: 46px 0px minmax(0, 1fr) 0px; }
+
+    /* Far-Left Activity Bar */
+    .activity-rail {
+      background: rgba(6, 8, 22, 0.72);
+      border-right: 0.8px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 10px 0;
+    }
+    .rail-group { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .rail-btn {
+      width: 32px; height: 32px; border-radius: 8px; border: 0.8px solid transparent;
+      background: transparent; color: var(--muted); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 14px; transition: background 0.14s, color 0.14s;
+    }
+    .rail-btn:hover, .rail-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(182, 192, 255, 0.3);
+      color: var(--text);
+    }
+
+    .pane-col { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .pane-left { border-right: 0.8px solid var(--border); background: rgba(8, 11, 28, 0.48); }
+    .pane-right { border-left: 0.8px solid var(--border); background: rgba(8, 11, 28, 0.48); }
+
+    .pane-head {
+      padding: 9px 12px;
+      border-bottom: 0.8px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      min-height: 38px;
+    }
+    .pane-head-title { font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-bright); }
+    .pane-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+    /* Left Panel: Dev Notes + Bottom Collapsible Deadlines (VS Code Outline-style) */
+    .note-composer {
+      padding: 10px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03); border: 0.8px solid var(--border);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .field-input, .field-textarea {
+      width: 100%; padding: 6.5px 9px; border-radius: 7px;
+      background: rgba(7, 10, 26, 0.82); border: 0.8px solid var(--border);
+      color: var(--text); font-size: 11.5px; font-family: inherit; outline: none;
+    }
+    .field-textarea { resize: vertical; min-height: 52px; line-height: 1.4; }
+    .field-input:focus, .field-textarea:focus { border-color: rgba(182, 192, 255, 0.46); }
+
+    .dev-note-item {
+      padding: 10px 11px; border-radius: 9px;
+      background: rgba(255, 255, 255, 0.03); border: 0.8px solid var(--border);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .dev-note-item.done { opacity: 0.5; }
+    .dev-note-item.done .dev-note-title { text-decoration: line-through; }
+    .dev-note-title { font-size: 12px; font-weight: 500; }
+    .dev-note-body { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .dev-note-foot { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--muted); }
+    .tiny-btn {
+      padding: 2px 7px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04); border: 0.8px solid var(--border);
+      color: var(--muted); font-size: 10px; cursor: pointer;
+    }
+    .tiny-btn:hover { color: var(--text); border-color: var(--border-strong); }
+
+    .left-footer-section {
+      border-top: 0.8px solid var(--border);
+      padding: 8px 12px;
+      background: rgba(6, 9, 22, 0.55);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .mini-sec-title { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .mini-deadline-row { font-size: 11px; color: var(--text); display: flex; justify-content: space-between; gap: 6px; }
+
+    /* Center Main Area: VS Code Tab Strip + Project Overview & Files */
+    .center-tabs {
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(7, 10, 26, 0.55);
+      border-bottom: 0.8px solid var(--border);
+      padding-right: 12px; min-height: 38px;
+    }
+    .tab-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 14px;
+      background: rgba(16, 21, 52, 0.72);
+      border-right: 0.8px solid var(--border);
+      border-top: 1.5px solid var(--accent-bright);
+      font-size: 12px; font-weight: 500;
+    }
+    .editor-actions { display: flex; align-items: center; gap: 8px; position: relative; }
+    .default-editor-wrap {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.035); border: 0.8px solid var(--border);
+      font-size: 10.5px; color: var(--muted);
+    }
+    .default-editor-select { background: transparent; border: none; color: var(--text); font-size: 10.5px; outline: none; cursor: pointer; }
+    .default-editor-select option { background: #101433; color: #eef1ff; }
+
+    .open-split { position: relative; display: inline-flex; }
+    .open-main-btn {
+      padding: 5px 12px; border-radius: 999px 0 0 999px;
+      background: rgba(90, 95, 214, 0.38); border: 0.8px solid rgba(182, 192, 255, 0.45); border-right: none;
+      color: #fff; font-size: 11px; font-weight: 500; cursor: pointer;
+    }
+    .open-caret-btn {
+      padding: 5px 9px; border-radius: 0 999px 999px 0;
+      background: rgba(90, 95, 214, 0.28); border: 0.8px solid rgba(182, 192, 255, 0.45);
+      color: #fff; font-size: 10px; cursor: pointer;
+    }
+    .open-dropdown {
+      position: absolute; top: calc(100% + 6px); right: 0; z-index: 25;
+      min-width: 215px; padding: 6px; border-radius: 11px;
+      background: rgba(11, 15, 38, 0.96); border: 0.8px solid var(--border-strong);
+      backdrop-filter: blur(24px); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      display: none; flex-direction: column; gap: 3px;
+    }
+    .open-dropdown.open { display: flex; }
+    .dropdown-label { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); padding: 4px 8px; }
+    .dropdown-item {
+      width: 100%; text-align: left; padding: 7px 10px; border-radius: 7px;
+      background: transparent; border: none; color: var(--text); font-size: 11.5px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .dropdown-item:hover { background: var(--pane-hover); }
+
+    .project-hero-banner {
+      padding: 16px 18px; border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03); border: 0.8px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .proj-title { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+    .proj-desc { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+    .proj-meta-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .mono-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent-bright); }
+
+    .file-list { display: flex; flex-direction: column; gap: 4px; }
+    .file-row {
+      display: grid; grid-template-columns: 20px 1fr 125px 76px;
+      align-items: center; gap: 10px;
+      padding: 7.5px 11px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.02); border: 0.8px solid transparent;
+      font-size: 12px;
+    }
+    .file-row:hover { background: var(--pane-hover); border-color: var(--border); }
+    .file-meta { font-size: 11px; color: var(--muted); text-align: right; }
+
+    /* Right Sidebar (VS Code Secondary Panel Style: Recently Saved | Recently Opened + Descriptions) */
+    .right-tabs {
+      display: flex; align-items: center; gap: 2px;
+      padding: 0 10px; border-bottom: 0.8px solid var(--border);
+      background: rgba(7, 10, 26, 0.55); min-height: 38px;
+    }
+    .right-tab {
+      padding: 10px 10px; border: none; border-bottom: 1.5px solid transparent;
+      background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; cursor: pointer;
+    }
+    .right-tab.active { color: var(--text); border-bottom-color: var(--accent-bright); }
+
+    .recent-card {
+      width: 100%; text-align: left;
+      padding: 10px 11px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.028);
+      border: 0.8px solid var(--border);
+      color: var(--text); cursor: pointer;
+      display: flex; flex-direction: column; gap: 4px;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .recent-card:hover { background: var(--pane-hover); border-color: var(--border-strong); }
+    .recent-card.active { background: rgba(90, 95, 214, 0.22); border-color: rgba(182, 192, 255, 0.42); }
+    .recent-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 500; }
+    .recent-time { font-size: 10px; color: var(--accent-bright); white-space: nowrap; }
+    .recent-desc { font-size: 11px; color: var(--muted); line-height: 1.38; }
+    .recent-foot { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--dim); margin-top: 2px; }
+
+    .folder-divider {
+      font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--accent-bright);
+      padding-top: 8px; margin-top: 4px;
+      border-top: 0.8px solid var(--border);
+    }
+
+    /* Bottom Razor-Thin VS Code-style Status Bar */
+    .wb-statusbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 12px;
+      background: rgba(6, 9, 24, 0.85);
+      border-top: 0.8px solid var(--border);
+      font-size: 10.5px; color: var(--muted);
+    }
+    .status-group { display: flex; align-items: center; gap: 12px; }
+    .status-btn {
+      background: none; border: none; color: var(--accent-bright);
+      font-size: 10.5px; cursor: pointer; font-family: inherit;
+    }
+
+    /* Quick jn Terminal Drawer */
+    .terminal-drawer {
+      position: fixed; right: 18px; bottom: 38px; z-index: 30;
+      width: min(560px, calc(100vw - 36px)); border-radius: 14px;
+      background: rgba(8, 10, 26, 0.95); border: 0.8px solid var(--border-strong);
+      backdrop-filter: blur(26px); box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55);
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    .terminal-drawer.open { display: flex; }
+    .term-body {
+      padding: 12px 14px; max-height: 230px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.5;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .term-line { color: #dbe1ff; white-space: pre-wrap; }
+    .term-line.cmd { color: var(--accent-bright); font-weight: 600; }
+    .term-line.dim { color: var(--muted); }
+    .term-quick-bar { padding: 7px 12px; border-top: 0.8px solid var(--border); display: flex; gap: 6px; flex-wrap: wrap; }
+    .term-input-row { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-top: 0.8px solid var(--border); background: rgba(255, 255, 255, 0.02); }
+    .term-prompt { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--accent-bright); }
+    .term-input { flex: 1; background: transparent; border: none; outline: none; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+
+    /* OS Notification Toast */
+    .os-toast {
+      position: fixed; top: 64px; right: 18px; z-index: 45;
+      width: min(340px, calc(100vw - 36px));
+      padding: 12px 14px; border-radius: 13px;
+      background: rgba(12, 16, 40, 0.95); border: 0.8px solid rgba(182, 192, 255, 0.4);
+      backdrop-filter: blur(22px); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      opacity: 0; pointer-events: none; transform: translateX(18px);
+      transition: opacity 0.22s, transform 0.24s;
+    }
+    .os-toast.show { opacity: 1; pointer-events: auto; transform: translateX(0); }
+    .toast-eyebrow { font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-bright); }
+    .toast-title { font-size: 12.5px; font-weight: 500; margin-top: 3px; }
+    .toast-body { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+    @media (max-width: 980px) {
+      .wb-body { grid-template-columns: 42px 1fr; overflow-y: auto; }
+      .pane-left, .pane-right { display: none; }
+      .golden-grid { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand-pill">
+        <svg viewBox="0 0 64 64" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M10 40C10 26 20 16 32 16C44 16 54 26 54 40C48 45 40.5 47.5 32 47.5C23.5 47.5 16 45 10 40Z" stroke="#b6c0ff" stroke-width="2.2" fill="rgba(182,192,255,0.16)"/>
+          <path d="M16 42.5C20.8 37.8 26 35.8 32 35.8C38 35.8 43.2 37.8 48 42.5" stroke="#b6c0ff" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="32" cy="30" r="6.4" fill="#5a5fd6" stroke="#b6c0ff" stroke-width="1.5"/>
+        </svg>
+        <span>JUNO OS</span>
+        <span class="brand-tag">Command Panel + Devifer</span>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="glass-btn active" id="btnViewCommandPanel">Command Panel</button>
+        <button type="button" class="glass-btn" id="btnViewDevifer">Devifer Workbench</button>
+        <button type="button" class="glass-btn" id="btnToggleTerm">jn Terminal</button>
+        <button type="button" class="glass-btn" id="btnSimNotif">Test OS Reminder</button>
+      </div>
+    </header>
+
+    <main class="stage-area">
+      <!-- VIEW 1: AUTHENTIC GOLDEN RATIO COMMAND PANEL + WHOLE-PANEL BOOT NOTES OVERLAY -->
+      <section class="command-panel-wrap visible" id="viewCommandPanel" aria-label="Juno Golden Ratio Command Panel">
+        <div class="cp-topbar">
+          <div class="cp-topbar-left">
+            <span>JUNO COMMAND PANEL</span>
+            <span style="color:var(--dim);">·</span>
+            <span style="color:var(--muted);">φ 1 : 1.618 LIQUID WAVES</span>
+          </div>
+          <div class="cp-topbar-right">
+            <button type="button" class="glass-btn" id="btnReopenBootOverlay">Simulate Boot Dev Notes</button>
+            <button type="button" class="glass-btn" id="btnCpOpenDevifer">Devifer</button>
+            <button type="button" class="glass-btn" id="btnCpSettings" title="Settings lives strictly under Control Panel">⚙ Settings</button>
+          </div>
+        </div>
+
+        <div class="golden-grid">
+          <!-- Phi-1: Hero Liquid Waves -->
+          <div class="phi-hero">
+            <canvas id="cpWaveCanvas" aria-hidden="true"></canvas>
+            <div class="phi-hero-content">
+              <div class="cp-conn-row">
+                <span class="conn-pill"><span class="conn-dot"></span> Wi-Fi · Tailscale Active</span>
+                <span class="conn-pill">29°C · Bacolod</span>
+              </div>
+              <div>
+                <div class="cp-clock-big" id="cpClock">14:53</div>
+                <div class="cp-weather-row">
+                  <span id="cpDate">SUNDAY, DECEMBER 27, 2026</span>
+                  <span>·</span>
+                  <span id="cpHeroNoteSummary">4 Active Dev Notes</span>
+                </div>
+              </div>
+              <div style="display:flex; gap:7px; flex-wrap:wrap;">
+                <button type="button" class="glass-btn" data-run-cmd="jn /dev git">jn /dev git</button>
+                <button type="button" class="glass-btn" data-run-cmd="jn /apg">jn /apg</button>
+                <button type="button" class="glass-btn primary" data-run-cmd="jn /devifer">jn /devifer</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Fibonacci Stack -->
+          <div class="phi-right">
+            <!-- Phi-2: Controls / Tasks / Calendar Hub -->
+            <div class="phi-hub">
+              <div class="hub-tabs">
+                <button type="button" class="hub-tab active" data-hub="controls">Controls</button>
+                <button type="button" class="hub-tab" data-hub="tasks">Dev Notes</button>
+                <button type="button" class="hub-tab" data-hub="calendar">Calendar</button>
+              </div>
+              <div class="hub-body" id="hubBody"></div>
+            </div>
+
+            <!-- Phi-3..6: Date/Day/Month Stack + Power Ring -->
+            <div class="phi-bottom">
+              <div class="phi-date-stack">
+                <div class="phi-mini-row">
+                  <div class="phi-tile">
+                    <span class="phi-tile-k">DATE</span>
+                    <span class="phi-tile-v" id="phiDateNum">27</span>
+                  </div>
+                  <div class="phi-tile">
+                    <span class="phi-tile-k">DAY</span>
+                    <span class="phi-tile-v" id="phiDayShort">SUN</span>
+                  </div>
+                </div>
+                <div class="phi-tile">
+                  <span class="phi-tile-k">MONTH · YEAR</span>
+                  <span class="phi-tile-v" id="phiMonthYear" style="font-size:15px;">DECEMBER 2026</span>
+                </div>
+              </div>
+
+              <button type="button" class="phi-power" id="btnPowerReboot" title="Simulate OS Reboot (Triggers Boot Dev Notes Takeover)">
+                <div class="power-ring">⏻</div>
+                <span style="font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted);">Reboot</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Whole-Panel Dev Notes Takeover on Boot -->
+        <div class="boot-notes-overlay" id="bootNotesOverlay" role="dialog" aria-label="Boot Dev Notes Takeover">
+          <div class="overlay-header">
+            <div>
+              <div class="overlay-eyebrow">BOOT COMMAND PANEL TAKEOVER · DEV NOTES &amp; REMINDERS</div>
+              <h1 class="overlay-title">Active Dev Notes on Startup</h1>
+              <p class="overlay-sub">Press any note box to open Devifer straight to that project, or exit to reveal the Golden Ratio Command Panel.</p>
+            </div>
+            <button type="button" class="glass-btn" id="btnDismissOverlay">× Exit to Command Panel</button>
+          </div>
+          <div class="boot-notes-grid" id="bootNotesGrid"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: DEVIFER WORKBENCH (VS CODE-INSPIRED LAYOUT) -->
+      <section class="devifer-window" id="viewDevifer" aria-label="Devifer Code-Project Explorer">
+        <!-- Top Workbench Bar -->
+        <div class="wb-titlebar">
+          <div class="wb-menu-left">
+            <span style="font-weight:600; letter-spacing:0.04em;">Devifer</span>
+            <span class="wb-cmd-tag">jn /devifer</span>
+          </div>
+
+          <input type="text" class="wb-search" id="wbSearchInput" placeholder="Search projects, descriptions, or notes..." aria-label="Search Devifer" />
+
+          <div class="wb-right-tools">
+            <div class="pane-toggle-group" aria-label="Layout Toggles">
+              <button type="button" class="icon-toggle active" id="btnToggleLeftPane" title="Toggle Left Dev Notes Sidebar">◧</button>
+              <button type="button" class="icon-toggle active" id="btnToggleRightPane" title="Toggle Right Recently Saved Sidebar">◨</button>
+              <button type="button" class="icon-toggle" id="btnToggleBottomTerm" title="Toggle jn Terminal">⬓</button>
+            </div>
+            <div class="mono-win-controls" aria-label="Window Controls">
+              <button type="button" class="mono-ctrl-btn" id="btnDevMin" title="Back to Command Panel">−</button>
+              <button type="button" class="mono-ctrl-btn" id="btnDevMax" title="Simulate Boot Dev Notes">□</button>
+              <button type="button" class="mono-ctrl-btn" id="btnDevClose" title="Close to Command Panel">×</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4-Column VS Code-Style Body: Activity Rail | Left Dev Notes | Main Project Content | Right Recently Saved + Descriptions -->
+        <div class="wb-body" id="wbBody">
+          <!-- Far-Left Activity Bar -->
+          <nav class="activity-rail" aria-label="Devifer Activity Bar">
+            <div class="rail-group">
+              <button type="button" class="rail-btn active" id="railNotes" title="Dev Notes (Left Sidebar)">✎</button>
+              <button type="button" class="rail-btn" id="railGit" title="Run jn /dev git">⎇</button>
+              <button type="button" class="rail-btn" id="railApg" title="Run jn /apg (AI APIs)">✦</button>
+            </div>
+            <div class="rail-group">
+              <button type="button" class="rail-btn" id="railCommandPanel" title="Switch to Command Panel">⌘</button>
+            </div>
+          </nav>
+
+          <!-- LEFT SIDEBAR: DEV NOTES -->
+          <aside class="pane-col pane-left" aria-label="Project Dev Notes">
+            <div class="pane-head">
+              <span class="pane-head-title">Dev Notes</span>
+              <span class="wb-cmd-tag" id="leftNotesProjectTag">juno_os</span>
+            </div>
+            <div class="pane-scroll">
+              <form class="note-composer" id="noteForm">
+                <input type="text" class="field-input" id="noteTitleInput" placeholder="New note title..." required />
+                <textarea class="field-textarea" id="noteBodyInput" placeholder="Write dev note for this folder/project..."></textarea>
+                <input type="datetime-local" class="field-input" id="noteDeadlineInput" aria-label="Reminder / Deadline" />
+                <button type="submit" class="glass-btn primary" style="justify-content:center;">+ Save Note &amp; Reminder</button>
+              </form>
+              <div id="projectNotesList" style="display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+            <div class="left-footer-section">
+              <div class="mini-sec-title">▸ Upcoming Deadlines (OS Alerts)</div>
+              <div id="leftDeadlinesSummary" style="display:flex; flex-direction:column; gap:3px;"></div>
+            </div>
+          </aside>
+
+          <!-- CENTER MAIN CONTENT AREA -->
+          <section class="pane-col" aria-label="Main Project Workspace">
+            <div class="center-tabs">
+              <div class="tab-pill">
+                <span id="centerTabName">juno_os</span>
+                <span style="color:var(--muted); font-size:10px;" id="centerTabBranch">main</span>
+              </div>
+
+              <div class="editor-actions">
+                <label class="default-editor-wrap">
+                  <span>Default:</span>
+                  <select class="default-editor-select" id="defaultEditorSelect" aria-label="Default Code Editor">
+                    <option value="">Ask (Dropdown)</option>
+                    <option value="VS Code (Antigravity + Codex)">VS Code (Antigravity + Codex)</option>
+                    <option value="VS Code">VS Code</option>
+                    <option value="Codex CLI">Codex CLI</option>
+                    <option value="Neovim">Neovim</option>
+                  </select>
+                </label>
+
+                <div class="open-split">
+                  <button type="button" class="open-main-btn" id="btnOpenProject">Open With…</button>
+                  <button type="button" class="open-caret-btn" id="btnOpenDropdown" aria-label="Choose Editor">▾</button>
+                  <div class="open-dropdown" id="openDropdown">
+                    <div class="dropdown-label">Open Project With</div>
+                    <button type="button" class="dropdown-item" data-editor="VS Code (Antigravity + Codex)"><span>VS Code (Antigravity + Codex)</span><span style="font-size:10px;color:var(--muted);">IDE</span></button>
+                    <button type="button" class="dropdown-item" data-editor="VS Code"><span>VS Code</span><span style="font-size:10px;color:var(--muted);">IDE</span></button>
+                    <button type="button" class="dropdown-item" data-editor="Codex CLI"><span>Codex CLI</span><span style="font-size:10px;color:var(--muted);">Agent</span></button>
+                    <button type="button" class="dropdown-item" data-editor="Neovim"><span>Neovim</span><span style="font-size:10px;color:var(--muted);">Term</span></button>
+                    <button type="button" class="dropdown-item" data-editor="Juno Terminal"><span>Juno Terminal</span><span style="font-size:10px;color:var(--muted);">Shell</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="pane-scroll">
+              <div class="project-hero-banner">
+                <h2 class="proj-title" id="mainProjTitle">juno_os</h2>
+                <p class="proj-desc" id="mainProjDesc"></p>
+                <div class="proj-meta-row">
+                  <span class="mono-path" id="mainProjPath">~/Dev/juno_os</span>
+                  <span>·</span>
+                  <span id="mainProjStack"></span>
+                  <span>·</span>
+                  <button type="button" id="mainProjGithub" style="background:none;border:none;border-bottom:0.8px solid rgba(182,192,255,0.35);color:var(--accent-bright);cursor:pointer;font:inherit;padding:0;"></button>
+                </div>
+              </div>
+
+              <div class="file-list" id="mainFileList"></div>
+            </div>
+          </section>
+
+          <!-- RIGHT SIDEBAR: RECENTLY SAVED | RECENTLY OPENED + PROJECT FOLDERS WITH DESCRIPTIONS -->
+          <aside class="pane-col pane-right" aria-label="Recently Saved and Project Folders">
+            <div class="right-tabs">
+              <button type="button" class="right-tab active" data-sort="saved">Recently Saved</button>
+              <button type="button" class="right-tab" data-sort="opened">Recently Opened</button>
+            </div>
+            <div class="pane-scroll">
+              <div id="recentProjectsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+              <div class="folder-divider">All Project Folders</div>
+              <div id="allFoldersList" style="display:flex; flex-direction:column; gap:7px;"></div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <footer class="wb-statusbar">
+          <div class="status-group">
+            <span id="statusBranch">⎇ main</span>
+            <span id="statusNotes">4 active dev notes</span>
+          </div>
+          <div class="status-group">
+            <span id="statusEditor">Editor: Ask (Dropdown)</span>
+            <button type="button" class="status-btn" id="statusTermBtn">&gt;_ jn Terminal</button>
+          </div>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- QUICK jn TERMINAL DRAWER -->
+  <section class="terminal-drawer" id="termDrawer" aria-label="Juno Terminal">
+    <div class="pane-head" style="background:rgba(6,9,24,0.85);">
+      <span class="pane-head-title">Juno Terminal · ~/.config/juno/commands.toml</span>
+      <button type="button" class="mono-ctrl-btn" id="btnCloseTerm" title="Close Terminal">×</button>
+    </div>
+    <div class="term-body" id="termOutput">
+      <div class="term-line dim">Juno OS Terminal · Run `jn /dev git`, `jn /apg`, or `jn /devifer`</div>
+    </div>
+    <div class="term-quick-bar">
+      <button type="button" class="tiny-btn" data-run-cmd="jn /dev git">jn /dev git</button>
+      <button type="button" class="tiny-btn" data-run-cmd="jn /apg">jn /apg</button>
+      <button type="button" class="tiny-btn" data-run-cmd="jn /devifer">jn /devifer</button>
+      <button type="button" class="tiny-btn" data-run-cmd="clear">clear</button>
+    </div>
+    <form class="term-input-row" id="termForm">
+      <span class="term-prompt">juno@os:~$</span>
+      <input type="text" class="term-input" id="termInput" placeholder="jn /dev git" autocomplete="off" />
+    </form>
+  </section>
+
+  <!-- OS NOTIFICATION TOAST -->
+  <div class="os-toast" id="osToast" role="status" aria-live="polite">
+    <div class="toast-eyebrow" id="toastEyebrow">JUNO OS NOTIFICATION</div>
+    <div class="toast-title" id="toastTitle"></div>
+    <div class="toast-body" id="toastBody"></div>
+  </div>
+
+  <script>
+    const PROJECTS = [
+      {
+        id: 'juno_os',
+        name: 'juno_os',
+        path: '~/Dev/juno_os',
+        github: 'https://github.com/Lumfel/juno_os',
+        branch: 'main',
+        stack: 'Debian 13 · Rust · Wayland',
+        description: 'Portable Debian 13 + niri Wayland Liquid Glass OS shell with Golden Ratio Command Panel, 6.9s boot sequence, and read-only Juno v2 submodule.',
+        lastSavedMin: 10,
+        lastOpenedMin: 4,
+        files: [
+          { name: 'os-base/', type: 'dir', meta: 'Debian 13 live-build', updated: '10m ago' },
+          { name: 'shell-rust/', type: 'dir', meta: 'niri + iced glass', updated: '16m ago' },
+          { name: 'vendor/juno_v2/', type: 'dir', meta: 'read-only submodule', updated: '1d ago' },
+          { name: 'rules.md', type: 'file', meta: '4.2 KB', updated: '2h ago' },
+          { name: 'phase.md', type: 'file', meta: '5.8 KB', updated: '2h ago' },
+          { name: 'GEMINI.md', type: 'file', meta: '2.9 KB', updated: '2h ago' },
+          { name: 'AGENTS.md', type: 'file', meta: '2.7 KB', updated: '2h ago' }
+        ]
+      },
+      {
+        id: 'juno_v2',
+        name: 'juno_v2',
+        path: '~/Dev/juno_v2',
+        github: 'https://github.com/Lumfel/juno_v2',
+        branch: 'main',
+        stack: 'Svelte · FastAPI · Three.js',
+        description: 'Offline AI companion and productivity suite (Word, Slides, 3D Museum Gallery, Piano, Tasks) serving as the primary source of truth for Juno OS.',
+        lastSavedMin: 42,
+        lastOpenedMin: 18,
+        files: [
+          { name: 'frontend/', type: 'dir', meta: 'Svelte + 10 themes', updated: '42m ago' },
+          { name: 'backend/', type: 'dir', meta: 'FastAPI local core', updated: '3h ago' },
+          { name: 'gallery_3d/', type: 'dir', meta: 'Three.js LOD engine', updated: '1d ago' },
+          { name: 'README.md', type: 'file', meta: '6.1 KB', updated: '2d ago' }
+        ]
+      },
+      {
+        id: 'subsync_final',
+        name: 'subsync_final',
+        path: '~/Dev/subsync_final',
+        github: 'https://github.com/Lumfel/subsync',
+        branch: 'revisions',
+        stack: 'Python · React · SQLite',
+        description: 'Capstone compliance and dual-scope appeals platform with Violations Meter, audit logs, and User Manual v1.0.',
+        lastSavedMin: 165,
+        lastOpenedMin: 85,
+        files: [
+          { name: 'src/', type: 'dir', meta: 'App & Appeals module', updated: '3h ago' },
+          { name: 'docs/', type: 'dir', meta: 'User Manual v1.0', updated: '4d ago' },
+          { name: 'tests/', type: 'dir', meta: 'Compliance suite', updated: '5d ago' }
+        ]
+      },
+      {
+        id: 'cpf_v4',
+        name: 'cpf_v4',
+        path: '~/Dev/cpf_v4',
+        github: 'https://github.com/Lumfel/cpf_v4',
+        branch: 'prod-debian',
+        stack: 'Node · Passkeys · Debian',
+        description: 'Multi-campus 6-role RBAC web platform with Passkey + 2FA authentication, Soft Cream Peer Dashboard, and Celeron home server deployment.',
+        lastSavedMin: 390,
+        lastOpenedMin: 260,
+        files: [
+          { name: 'server/', type: 'dir', meta: '6-role RBAC API', updated: '6h ago' },
+          { name: 'client/', type: 'dir', meta: 'Soft Cream Peer UI', updated: '1d ago' },
+          { name: 'deploy.sh', type: 'file', meta: '1.8 KB', updated: '2d ago' }
+        ]
+      }
+    ];
+
+    const INSTALLED_APIS = [
+      { provider: 'Ollama (Local)', status: 'ACTIVE', endpoint: 'http://127.0.0.1:11434', key: 'local (no key)' },
+      { provider: 'Gemini API (Antigravity)', status: 'CONFIGURED', endpoint: 'generativelanguage.googleapis.com', key: 'AIza••••••••39fA' },
+      { provider: 'OpenAI / Codex', status: 'CONFIGURED', endpoint: 'api.openai.com/v1', key: 'sk-••••••••8k2P' }
+    ];
+
+    let devNotes = [
+      {
+        id: 'n1', projectId: 'juno_os',
+        title: 'Download Debian 13.8 Netinst ISO',
+        body: 'Verify SHA256 and place in isos/ before starting Phase 1 VirtualBox test.',
+        deadline: '2026-12-28T10:00', urgent: true, done: false
+      },
+      {
+        id: 'n2', projectId: 'juno_os',
+        title: 'Wire Settings → Boot Settings schema',
+        body: 'Persist Final Landing Boot Theme, Owner Name, Slingshot Tension, and Wave Energy in ~/.config/juno/boot.toml.',
+        deadline: '2026-12-29T18:00', urgent: false, done: false
+      },
+      {
+        id: 'n3', projectId: 'juno_v2',
+        title: 'Pin read-only submodule commit',
+        body: 'Confirm latest Gallery 3D LOD and 10 themes are clean before referencing in vendor/juno_v2.',
+        deadline: '2026-12-30T15:00', urgent: false, done: false
+      },
+      {
+        id: 'n4', projectId: 'cpf_v4',
+        title: 'Verify Celeron server backup cron',
+        body: 'Check SQLite snapshot rotation over Tailscale before testing Juno OS Celeron Compact.',
+        deadline: '2027-01-02T09:00', urgent: false, done: false
+      }
+    ];
+
+    const state = {
+      activeView: 'cp', // 'cp' | 'devifer'
+      hubTab: 'controls',
+      selectedProjectId: 'juno_os',
+      sortMode: 'saved', // 'saved' | 'opened'
+      searchQuery: '',
+      defaultEditor: '',
+      hideLeft: false,
+      hideRight: false,
+      toggles: { focus: false, nightLight: true, fanFull: false, threeD: true }
+    };
+
+    const viewCommandPanel = document.getElementById('viewCommandPanel');
+    const viewDevifer = document.getElementById('viewDevifer');
+    const bootNotesOverlay = document.getElementById('bootNotesOverlay');
+    const bootNotesGrid = document.getElementById('bootNotesGrid');
+    const btnViewCommandPanel = document.getElementById('btnViewCommandPanel');
+    const btnViewDevifer = document.getElementById('btnViewDevifer');
+    const hubBody = document.getElementById('hubBody');
+    const wbBody = document.getElementById('wbBody');
+    const openDropdown = document.getElementById('openDropdown');
+    const defaultEditorSelect = document.getElementById('defaultEditorSelect');
+    const btnOpenProject = document.getElementById('btnOpenProject');
+    const termDrawer = document.getElementById('termDrawer');
+    const termOutput = document.getElementById('termOutput');
+    const termInput = document.getElementById('termInput');
+
+    let toastTimer = null;
+    function showToast(eyebrow, title, body) {
+      document.getElementById('toastEyebrow').textContent = eyebrow;
+      document.getElementById('toastTitle').textContent = title;
+      document.getElementById('toastBody').textContent = body;
+      const el = document.getElementById('osToast');
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+    }
+
+    function formatDeadline(iso) {
+      if (!iso) return 'No deadline';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+    function formatAgo(mins) { return mins < 60 ? `${mins}m ago` : `${Math.round(mins / 60)}h ago`; }
+    function getProject(id) { return PROJECTS.find((p) => p.id === id) || PROJECTS[0]; }
+
+    function setView(viewName) {
+      state.activeView = viewName;
+      viewCommandPanel.classList.toggle('visible', viewName === 'cp');
+      viewDevifer.classList.toggle('visible', viewName === 'devifer');
+      btnViewCommandPanel.classList.toggle('active', viewName === 'cp');
+      btnViewDevifer.classList.toggle('active', viewName === 'devifer');
+      openDropdown.classList.remove('open');
+    }
+
+    function renderHub() {
+      hubBody.innerHTML = '';
+      if (state.hubTab === 'controls') {
+        const grid = document.createElement('div');
+        grid.className = 'quick-toggles';
+        const items = [
+          { key: 'focus', name: 'Focus Mode', sub: state.toggles.focus ? 'Silenced' : 'Normal' },
+          { key: 'nightLight', name: 'Night Light', sub: state.toggles.nightLight ? 'Warm 4200K' : 'Off' },
+          { key: 'fanFull', name: 'Victus Fan', sub: state.toggles.fanFull ? 'Full Speed' : 'Auto' },
+          { key: 'threeD', name: '3D Particle FX', sub: state.toggles.threeD ? 'Active' : 'Paused' }
+        ];
+        items.forEach((it) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `q-tile ${state.toggles[it.key] ? 'on' : ''}`;
+          b.innerHTML = `<span class="q-tile-name">${it.name}</span><span class="q-tile-sub">${it.sub}</span>`;
+          b.addEventListener('click', () => {
+            state.toggles[it.key] = !state.toggles[it.key];
+            renderHub();
+          });
+          grid.appendChild(b);
+        });
+        hubBody.appendChild(grid);
+      } else if (state.hubTab === 'tasks') {
+        const active = devNotes.filter((n) => !n.done);
+        if (!active.length) {
+          hubBody.innerHTML = '<div style="font-size:12px;color:var(--muted);">No pending Dev Notes.</div>';
+          return;
+        }
+        active.forEach((n) => {
+          const p = getProject(n.projectId);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'recent-card';
+          btn.innerHTML = `
+            <div class="recent-card-head"><span>${n.title}</span><span class="recent-time">${p.name}</span></div>
+            <div class="recent-desc">⏰ ${formatDeadline(n.deadline)}</div>
+          `;
+          btn.addEventListener('click', () => {
+            selectProject(p.id, true);
+            setView('devifer');
+          });
+          hubBody.appendChild(btn);
+        });
+      } else {
+        hubBody.innerHTML = `
+          <div class="recent-card">
+            <div class="recent-card-head"><span>Dec 28 · 10:00 AM</span><span class="recent-time">juno_os</span></div>
+            <div class="recent-desc">Debian 13.8 Netinst ISO download &amp; SHA256 verification.</div>
+          </div>
+          <div class="recent-card">
+            <div class="recent-card-head"><span>Dec 29 · 06:00 PM</span><span class="recent-time">juno_os</span></div>
+            <div class="recent-desc">Wire Settings → Boot Settings schema (~/.config/juno/boot.toml).</div>
+          </div>
+        `;
+      }
+    }
+
+    function renderBootNotes() {
+      const activeNotes = devNotes.filter((n) => !n.done);
+      document.getElementById('cpHeroNoteSummary').textContent = `${activeNotes.length} Active Dev Note${activeNotes.length === 1 ? '' : 's'}`;
+      document.getElementById('statusNotes').textContent = `${activeNotes.length} active dev note${activeNotes.length === 1 ? '' : 's'}`;
+      bootNotesGrid.innerHTML = '';
+
+      if (!activeNotes.length) {
+        bootNotesGrid.innerHTML = '<div style="color:var(--muted);font-size:13px;">All Dev Notes completed. Exit to the Golden Ratio Command Panel or open Devifer to add a note.</div>';
+        return;
+      }
+
+      activeNotes.forEach((note) => {
+        const proj = getProject(note.projectId);
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'boot-note-card';
+        card.innerHTML = `
+          <div class="note-card-top">
+            <span class="note-proj-badge">${proj.name}</span>
+            <span class="note-deadline-pill ${note.urgent ? 'urgent' : ''}">⏰ ${formatDeadline(note.deadline)}</span>
+          </div>
+          <div class="note-card-title">${note.title}</div>
+          <div class="note-card-body">${note.body}</div>
+          <div class="note-card-cta">
+            <span>Open in Devifer → ${proj.path}</span>
+            <span>${state.defaultEditor ? state.defaultEditor : 'Open With ▾'}</span>
+          </div>
+        `;
+        card.addEventListener('click', () => {
+          selectProject(proj.id, true);
+          setView('devifer');
+          if (state.defaultEditor) {
+            showToast('DEVIFER LAUNCH', `Opening ${proj.name} in ${state.defaultEditor}`, `Jumped directly from Boot Dev Note "${note.title}".`);
+          } else {
+            openDropdown.classList.add('open');
+            showToast('DEVIFER READY', `Selected ${proj.name}`, 'Choose an editor from the "Open With" dropdown or set a default editor.');
+          }
+        });
+        bootNotesGrid.appendChild(card);
+      });
+    }
+
+    function selectProject(projectId, markOpened) {
+      state.selectedProjectId = projectId;
+      if (markOpened) getProject(projectId).lastOpenedMin = 1;
+      openDropdown.classList.remove('open');
+      renderDevifer();
+    }
+
+    function renderDevifer() {
+      const proj = getProject(state.selectedProjectId);
+      document.getElementById('leftNotesProjectTag').textContent = proj.name;
+      document.getElementById('centerTabName').textContent = proj.name;
+      document.getElementById('centerTabBranch').textContent = proj.branch;
+      document.getElementById('mainProjTitle').textContent = proj.name;
+      document.getElementById('mainProjDesc').textContent = proj.description;
+      document.getElementById('mainProjPath').textContent = proj.path;
+      document.getElementById('mainProjStack').textContent = proj.stack;
+      document.getElementById('statusBranch').textContent = `⎇ ${proj.branch}`;
+      document.getElementById('statusEditor').textContent = `Editor: ${state.defaultEditor || 'Ask (Dropdown)'}`;
+
+      const ghBtn = document.getElementById('mainProjGithub');
+      ghBtn.textContent = proj.github.replace('https://', '');
+      ghBtn.onclick = () => showToast('GITHUB REMOTE', proj.name, proj.github);
+
+      btnOpenProject.textContent = state.defaultEditor ? `Open in ${state.defaultEditor}` : 'Open With…';
+
+      /* Center Main File List */
+      const mainFileList = document.getElementById('mainFileList');
+      mainFileList.innerHTML = '';
+      proj.files.forEach((f) => {
+        const row = document.createElement('div');
+        row.className = 'file-row';
+        row.innerHTML = `
+          <span style="color:var(--accent-bright);">${f.type === 'dir' ? '▸' : '·'}</span>
+          <span>${f.name}</span>
+          <span class="file-meta">${f.meta}</span>
+          <span class="file-meta">${f.updated}</span>
+        `;
+        mainFileList.appendChild(row);
+      });
+
+      /* Left Sidebar: Project Dev Notes */
+      const projectNotesList = document.getElementById('projectNotesList');
+      const pNotes = devNotes.filter((n) => n.projectId === proj.id);
+      projectNotesList.innerHTML = '';
+      if (!pNotes.length) {
+        projectNotesList.innerHTML = `<div style="font-size:11.5px;color:var(--muted);">No notes for ${proj.name} yet. Compose one above to schedule OS reminders &amp; Boot Panel takeover.</div>`;
+      } else {
+        pNotes.forEach((n) => {
+          const item = document.createElement('div');
+          item.className = `dev-note-item ${n.done ? 'done' : ''}`;
+          item.innerHTML = `
+            <div class="dev-note-title">${n.title}</div>
+            <div class="dev-note-body">${n.body}</div>
+            <div class="dev-note-foot">
+              <span>⏰ ${formatDeadline(n.deadline)}</span>
+              <div style="display:flex; gap:4px;">
+                <button type="button" class="tiny-btn" data-toggle="${n.id}">${n.done ? 'Reopen' : 'Done'}</button>
+                <button type="button" class="tiny-btn" data-del="${n.id}">×</button>
+              </div>
+            </div>
+          `;
+          item.querySelector(`[data-toggle="${n.id}"]`).addEventListener('click', () => {
+            n.done = !n.done;
+            renderDevifer(); renderBootNotes(); renderHub();
+          });
+          item.querySelector(`[data-del="${n.id}"]`).addEventListener('click', () => {
+            devNotes = devNotes.filter((x) => x.id !== n.id);
+            renderDevifer(); renderBootNotes(); renderHub();
+          });
+          projectNotesList.appendChild(item);
+        });
+      }
+
+      /* Left Footer: Upcoming Deadlines Summary */
+      const leftDeadlines = document.getElementById('leftDeadlinesSummary');
+      leftDeadlines.innerHTML = '';
+      devNotes.filter((n) => !n.done).slice(0, 2).forEach((n) => {
+        const row = document.createElement('div');
+        row.className = 'mini-deadline-row';
+        row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${n.title}</span><span style="color:var(--accent-bright);white-space:nowrap;">${formatDeadline(n.deadline)}</span>`;
+        leftDeadlines.appendChild(row);
+      });
+
+      /* Right Sidebar: Recently Saved / Recently Opened WITH DESCRIPTIONS */
+      const q = state.searchQuery.trim().toLowerCase();
+      const matches = PROJECTS.filter((p) =>
+        !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.stack.toLowerCase().includes(q)
+      );
+
+      const recentSorted = matches.slice().sort((a, b) =>
+        state.sortMode === 'saved' ? a.lastSavedMin - b.lastSavedMin : a.lastOpenedMin - b.lastOpenedMin
+      ).slice(0, 3);
+
+      const recentEl = document.getElementById('recentProjectsList');
+      recentEl.innerHTML = '';
+      recentSorted.forEach((p) => {
+        const mins = state.sortMode === 'saved' ? p.lastSavedMin : p.lastOpenedMin;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `recent-card ${p.id === proj.id ? 'active' : ''}`;
+        card.innerHTML = `
+          <div class="recent-card-head">
+            <span>${p.name}</span>
+            <span class="recent-time">${formatAgo(mins)}</span>
+          </div>
+          <div class="recent-desc">${p.description}</div>
+          <div class="recent-foot">
+            <span>${p.path}</span>
+            <span>${p.branch}</span>
+          </div>
+        `;
+        card.addEventListener('click', () => selectProject(p.id, true));
+        recentEl.appendChild(card);
+      });
+
+      /* Right Sidebar: All Project Folders WITH DESCRIPTIONS */
+      const allEl = document.getElementById('allFoldersList');
+      allEl.innerHTML = '';
+      matches.forEach((p) => {
+        const nCount = devNotes.filter((n) => n.projectId === p.id && !n.done).length;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `recent-card ${p.id === proj.id ? 'active' : ''}`;
+        card.innerHTML = `
+          <div class="recent-card-head">
+            <span>▸ ${p.name}</span>
+            <span class="recent-time">${nCount ? `${nCount} note${nCount > 1 ? 's' : ''}` : p.branch}</span>
+          </div>
+          <div class="recent-desc">${p.description}</div>
+        `;
+        card.addEventListener('click', () => selectProject(p.id, true));
+        allEl.appendChild(card);
+      });
+    }
+
+    /* Terminal Execution */
+    function appendTermLine(text, cls = '') {
+      const div = document.createElement('div');
+      div.className = `term-line ${cls}`;
+      div.textContent = text;
+      termOutput.appendChild(div);
+      termOutput.scrollTop = termOutput.scrollHeight;
+    }
+
+    function runTerminalCmd(raw) {
+      const cmd = raw.trim();
+      if (!cmd) return;
+      termDrawer.classList.add('open');
+      appendTermLine(`juno@os:~$ ${cmd}`, 'cmd');
+      if (cmd === 'clear') { termOutput.innerHTML = ''; return; }
+      if (cmd === 'jn /dev git') {
+        appendTermLine('Local Code Projects & GitHub Remotes:', 'dim');
+        PROJECTS.forEach((p) => appendTermLine(`  ${p.name.padEnd(15)} [${p.branch}]  ->  ${p.github}`));
+      } else if (cmd === 'jn /apg') {
+        appendTermLine('Installed / Configured AI APIs (keys redacted):', 'dim');
+        INSTALLED_APIS.forEach((a) => appendTermLine(`  ${a.provider.padEnd(25)} ${a.status.padEnd(11)} ${a.endpoint}  (${a.key})`));
+      } else if (cmd === 'jn /devifer') {
+        appendTermLine('Launching Devifer code-project workbench...', 'dim');
+        setView('devifer');
+        showToast('JUNO TERMINAL', 'Devifer Launched', 'Executed personal command `jn /devifer`.');
+      } else {
+        appendTermLine(`Unknown command: ${cmd}. Try: jn /dev git | jn /apg | jn /devifer`, 'dim');
+      }
+    }
+
+    /* Live Liquid Waves Canvas inside Command Panel Phi-1 Hero */
+    const cpCanvas = document.getElementById('cpWaveCanvas');
+    const cpCtx = cpCanvas.getContext('2d');
+    function drawCpWaves(ts) {
+      const rect = cpCanvas.parentElement.getBoundingClientRect();
+      if (rect.width > 10 && rect.height > 10) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (cpCanvas.width !== Math.floor(rect.width * dpr) || cpCanvas.height !== Math.floor(rect.height * dpr)) {
+          cpCanvas.width = Math.floor(rect.width * dpr);
+          cpCanvas.height = Math.floor(rect.height * dpr);
+        }
+        cpCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const w = rect.width, h = rect.height, t = ts * 0.001;
+        cpCtx.clearRect(0, 0, w, h);
+
+        for (let layer = 0; layer < 3; layer++) {
+          const baseY = h * (0.58 + layer * 0.13);
+          const amp = 14 - layer * 2.5;
+          cpCtx.beginPath();
+          for (let i = 0; i <= 48; i++) {
+            const u = i / 48;
+            const x = u * w;
+            const y = baseY + Math.sin(u * Math.PI * (2.2 + layer * 0.4) + t * (0.9 + layer * 0.22) + layer) * amp;
+            if (i === 0) cpCtx.moveTo(x, y);
+            else cpCtx.lineTo(x, y);
+          }
+          cpCtx.lineTo(w, h); cpCtx.lineTo(0, h); cpCtx.closePath();
+          const g = cpCtx.createLinearGradient(0, baseY - amp, 0, h);
+          g.addColorStop(0, `rgba(90, 95, 214, ${0.22 - layer * 0.05})`);
+          g.addColorStop(1, 'rgba(9, 11, 34, 0.02)');
+          cpCtx.fillStyle = g;
+          cpCtx.fill();
+
+          cpCtx.beginPath();
+          for (let i = 0; i <= 48; i++) {
+            const u = i / 48;
+            const x = u * w;
+            const y = baseY + Math.sin(u * Math.PI * (2.2 + layer * 0.4) + t * (0.9 + layer * 0.22) + layer) * amp;
+            if (i === 0) cpCtx.moveTo(x, y);
+            else cpCtx.lineTo(x, y);
+          }
+          cpCtx.strokeStyle = `rgba(182, 192, 255, ${0.32 - layer * 0.08})`;
+          cpCtx.lineWidth = 0.9;
+          cpCtx.stroke();
+        }
+      }
+      requestAnimationFrame(drawCpWaves);
+    }
+    requestAnimationFrame(drawCpWaves);
+
+    /* Event Bindings */
+    btnViewCommandPanel.addEventListener('click', () => setView('cp'));
+    btnViewDevifer.addEventListener('click', () => setView('devifer'));
+    document.getElementById('btnCpOpenDevifer').addEventListener('click', () => setView('devifer'));
+    document.getElementById('btnCpSettings').addEventListener('click', () => {
+      showToast('SETTINGS (CONTROL PANEL)', 'Boot Settings · Appearance · Motion & FX', 'Final Landing Boot Theme & Owner Name live under Settings → Boot Settings.');
+    });
+    document.getElementById('btnDismissOverlay').addEventListener('click', () => bootNotesOverlay.classList.add('dismissed'));
+    document.getElementById('btnReopenBootOverlay').addEventListener('click', () => {
+      renderBootNotes();
+      bootNotesOverlay.classList.remove('dismissed');
+    });
+    document.getElementById('btnPowerReboot').addEventListener('click', () => {
+      renderBootNotes();
+      bootNotesOverlay.classList.remove('dismissed');
+      showToast('REBOOT SIMULATED', 'Boot Command Panel Takeover', 'Showing active Dev Notes in one unified panel.');
+    });
+
+    document.querySelectorAll('.hub-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.hubTab = tab.dataset.hub;
+        document.querySelectorAll('.hub-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderHub();
+      });
+    });
+
+    document.getElementById('btnToggleLeftPane').addEventListener('click', (e) => {
+      state.hideLeft = !state.hideLeft;
+      wbBody.classList.toggle('hide-left', state.hideLeft);
+      e.currentTarget.classList.toggle('active', !state.hideLeft);
+    });
+    document.getElementById('btnToggleRightPane').addEventListener('click', (e) => {
+      state.hideRight = !state.hideRight;
+      wbBody.classList.toggle('hide-right', state.hideRight);
+      e.currentTarget.classList.toggle('active', !state.hideRight);
+    });
+    document.getElementById('btnToggleBottomTerm').addEventListener('click', () => termDrawer.classList.toggle('open'));
+    document.getElementById('btnToggleTerm').addEventListener('click', () => termDrawer.classList.toggle('open'));
+    document.getElementById('statusTermBtn').addEventListener('click', () => termDrawer.classList.toggle('open'));
+    document.getElementById('btnCloseTerm').addEventListener('click', () => termDrawer.classList.remove('open'));
+
+    document.getElementById('btnDevMin').addEventListener('click', () => setView('cp'));
+    document.getElementById('btnDevClose').addEventListener('click', () => setView('cp'));
+    document.getElementById('btnDevMax').addEventListener('click', () => {
+      bootNotesOverlay.classList.remove('dismissed');
+      setView('cp');
+    });
+
+    document.getElementById('railNotes').addEventListener('click', () => {
+      state.hideLeft = false;
+      wbBody.classList.remove('hide-left');
+      document.getElementById('btnToggleLeftPane').classList.add('active');
+    });
+    document.getElementById('railGit').addEventListener('click', () => runTerminalCmd('jn /dev git'));
+    document.getElementById('railApg').addEventListener('click', () => runTerminalCmd('jn /apg'));
+    document.getElementById('railCommandPanel').addEventListener('click', () => setView('cp'));
+
+    document.getElementById('btnSimNotif').addEventListener('click', () => {
+      const firstActive = devNotes.find((n) => !n.done);
+      if (firstActive) {
+        const proj = getProject(firstActive.projectId);
+        showToast(`DEVIFER REMINDER · ${proj.name.toUpperCase()}`, firstActive.title, `Deadline: ${formatDeadline(firstActive.deadline)}`);
+      }
+    });
+
+    document.getElementById('noteForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const titleEl = document.getElementById('noteTitleInput');
+      const bodyEl = document.getElementById('noteBodyInput');
+      const dlEl = document.getElementById('noteDeadlineInput');
+      const title = titleEl.value.trim();
+      if (!title) return;
+      const proj = getProject(state.selectedProjectId);
+      proj.lastSavedMin = 1;
+      devNotes.unshift({
+        id: 'n' + Date.now(), projectId: proj.id, title,
+        body: bodyEl.value.trim() || 'Project dev note saved in Devifer.',
+        deadline: dlEl.value || '2026-12-28T17:00', urgent: false, done: false
+      });
+      titleEl.value = ''; bodyEl.value = ''; dlEl.value = '';
+      renderDevifer(); renderBootNotes(); renderHub();
+      showToast('DEV NOTE SAVED', `${proj.name}: ${title}`, 'Added to OS reminders & next Boot Command Panel takeover.');
+    });
+
+    defaultEditorSelect.addEventListener('change', (e) => {
+      state.defaultEditor = e.target.value;
+      renderDevifer(); renderBootNotes();
+      showToast('EDITOR PREFERENCE', state.defaultEditor ? `Default set to ${state.defaultEditor}` : 'Ask Every Time (Dropdown)', 'Applies in Devifer and Boot Dev Notes.');
+    });
+
+    btnOpenProject.addEventListener('click', () => {
+      const proj = getProject(state.selectedProjectId);
+      if (state.defaultEditor) showToast('LAUNCHING EDITOR', `${state.defaultEditor} → ${proj.name}`, `Opening ${proj.path}`);
+      else openDropdown.classList.toggle('open');
+    });
+    document.getElementById('btnOpenDropdown').addEventListener('click', () => openDropdown.classList.toggle('open'));
+
+    document.querySelectorAll('#openDropdown .dropdown-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        const proj = getProject(state.selectedProjectId);
+        openDropdown.classList.remove('open');
+        showToast('OPEN WITH', `${item.dataset.editor} → ${proj.name}`, `Opening ${proj.path}`);
+      });
+    });
+
+    document.querySelectorAll('.right-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        state.sortMode = tab.dataset.sort;
+        document.querySelectorAll('.right-tab').forEach((t) => t.classList.toggle('active', t === tab));
+        renderDevifer();
+      });
+    });
+
+    document.getElementById('wbSearchInput').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      renderDevifer();
+    });
+
+    document.querySelectorAll('[data-run-cmd]').forEach((btn) => {
+      btn.addEventListener('click', () => runTerminalCmd(btn.dataset.runCmd));
+    });
+    document.getElementById('termForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      runTerminalCmd(termInput.value);
+      termInput.value = '';
+    });
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('cpClock').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      document.getElementById('cpDate').textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase();
+      document.getElementById('phiDateNum').textContent = String(now.getDate());
+      document.getElementById('phiDayShort').textContent = now.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase();
+      document.getElementById('phiMonthYear').textContent = now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }).toUpperCase();
+    }
+    updateClock();
+    setInterval(updateClock, 15000);
+
+    renderHub();
+    renderBootNotes();
+    renderDevifer();
+  </script>
+</body>
+</html>
