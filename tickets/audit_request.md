@@ -1,6 +1,6 @@
 # Self-Audit Request — Phase 1 Scripts & Configs (Solo Antigravity Mode)
 
-- **Status**: **PASS (Scripts & Configs) — PENDING VirtualBox VM Verification** (signed off in `tickets/audit_report.md`)
+- **Status**: **PASSED (Final Phase 1 Sign-Off)** (signed off in `tickets/audit_report.md`)
 - **Branch**: `phase-1-debian-niri-base`
 - **Operating Mode**: Solo Antigravity Mode (Codex CLI retired)
 - **Auditor Model**: **Gemini Neon (High)**
@@ -35,7 +35,8 @@
 - [x] **Portable USB 3.0+ HDD & Memory Policy**: `ext4` + `noatime`, zero HDD swap, `zram` (`zstd`), `vm.swappiness = 10`, Timeshift `rsync` (`btrfs_mode: "false"`).
 - [x] **Zen Browser Native Wayland Default**: Flatpak `app.zen_browser.zen` + official tarball/AppImage fallback + `MOZ_ENABLE_WAYLAND=1` + `xdg-settings`/`xdg-mime`/`mimeapps.list`.
 - [x] **Flat Zero-Overshoot Motion**: All 6 `niri` `cubic-bezier` curves have `Y` in `[0.0, 1.0]`.
-- [ ] **VirtualBox Snapshot 0 & Live Boot Verification**: Unchecked until user verifies inside Debian 13.8 VirtualBox VM.
+- [x] **VirtualBox Snapshot 0 & Live Boot Verification**: Verified inside Debian 13.8 VirtualBox VM (`Juno-OS-DEv`): `31 PASS, 0 FAIL`, `niri v25.02` on `Virtual-1` (`1280x800@60Hz`, `wayland-1`), Zen Browser Flatpak (`app.zen_browser.zen`) & `foot` native Wayland.
+- [x] **`setup-user-dirs.sh` Post-Test Patch**: Ensures `$TARGET_HOME/.config` ownership before `xdg-user-dirs-update`.
 
 ## Phase 2 Gate Status
-**LOCKED** until VirtualBox VM creation (Snapshot 0) and live Wayland + Zen Browser boot-test items in `phase.md` are verified by the user.
+**UNLOCKED** — Phase 1 is signed off as `PASS` in `tickets/audit_report.md` and all Phase 1 checkboxes in `phase.md` are checked `[x]`. Proceed to `tickets/current_ticket.md` (`shell-rust/`) on branch `phase-2-shell-rust-liquid-glass`.

@@ -5,6 +5,7 @@
 # Zero hardcoded passwords or credentials.
 
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OS_BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

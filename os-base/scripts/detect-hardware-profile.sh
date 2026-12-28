@@ -8,6 +8,7 @@
 # Zero hardcoded passwords or credentials.
 
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 DRY_RUN=0
 PRINT_ONLY=0

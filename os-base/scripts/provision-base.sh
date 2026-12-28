@@ -11,6 +11,7 @@
 # Guardrail: ZERO hardcoded or pre-set passwords anywhere in this script.
 
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OS_BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -197,6 +198,7 @@ CORE_PACKAGES=(
     foot
     curl
     ca-certificates
+    xz-utils
     jq
     pciutils
     usbutils
@@ -304,7 +306,8 @@ install_niri() {
         install -m 0755 resources/niri-session /usr/local/bin/niri-session
         install -D -m 0644 resources/niri.desktop /usr/local/share/wayland-sessions/niri.desktop
         if [[ -f resources/niri.service ]]; then
-            install -D -m 0644 resources/niri.service /usr/local/lib/systemd/user/niri.service
+            sed 's|/usr/bin/niri|/usr/local/bin/niri|g' resources/niri.service > /usr/local/lib/systemd/user/niri.service
+            chmod 0644 /usr/local/lib/systemd/user/niri.service
         fi
         if [[ -f resources/niri-shutdown.target ]]; then
             install -D -m 0644 resources/niri-shutdown.target /usr/local/lib/systemd/user/niri-shutdown.target
@@ -312,6 +315,31 @@ install_niri() {
     )
     rm -rf "$build_dir"
     log_info "Built and installed niri ${NIRI_VERSION} to /usr/local/bin/niri."
+}
+
+ensure_niri_service_paths() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "Ensure /usr/local/lib/systemd/user/niri.service references /usr/local/bin/niri (when built from source)"
+        log_dry "Ensure symlinks /usr/bin/niri -> /usr/local/bin/niri and /usr/bin/niri-session -> /usr/local/bin/niri-session if absent"
+        return 0
+    fi
+
+    if [[ -x /usr/local/bin/niri ]]; then
+        if [[ -f /usr/local/lib/systemd/user/niri.service ]] && \
+           grep -q '/usr/bin/niri' /usr/local/lib/systemd/user/niri.service; then
+            sed -i 's|/usr/bin/niri|/usr/local/bin/niri|g' /usr/local/lib/systemd/user/niri.service
+            log_info "Updated /usr/local/lib/systemd/user/niri.service to execute /usr/local/bin/niri"
+        fi
+        if [[ ! -e /usr/bin/niri || -L /usr/bin/niri ]]; then
+            ln -sfn /usr/local/bin/niri /usr/bin/niri
+            log_info "Ensured symlink /usr/bin/niri -> /usr/local/bin/niri"
+        fi
+        if [[ -x /usr/local/bin/niri-session ]] && \
+           [[ ! -e /usr/bin/niri-session || -L /usr/bin/niri-session ]]; then
+            ln -sfn /usr/local/bin/niri-session /usr/bin/niri-session
+            log_info "Ensured symlink /usr/bin/niri-session -> /usr/local/bin/niri-session"
+        fi
+    fi
 }
 
 configure_services_and_groups() {
@@ -357,6 +385,7 @@ install_wayland_env_and_shims() {
 #!/usr/bin/env bash
 # Juno OS Phase 1 Terminal shim (replaced by Rust Liquid Glass Terminal in Phase 3)
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 exec foot "$@"
 EOF
     chmod 0755 /usr/local/bin/juno-terminal
@@ -365,6 +394,7 @@ EOF
 #!/usr/bin/env bash
 # Juno OS Phase 1 Shell stub (keeps niri Super_L binding valid until Phase 3 shell-rust/)
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 if command -v notify-send >/dev/null 2>&1; then
     notify-send "Juno OS" "Productivity Panel arrives in Phase 3 (shell-rust)." || true
 else
@@ -434,6 +464,7 @@ install_niri_config() {
 # Execute provisioning steps
 install_apt_packages
 install_niri
+ensure_niri_service_paths
 configure_services_and_groups
 install_wayland_env_and_shims
 install_niri_config

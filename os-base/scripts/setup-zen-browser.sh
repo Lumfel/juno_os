@@ -6,6 +6,7 @@
 # Zero hardcoded passwords, sync tokens, or credentials.
 
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 DRY_RUN=0
 TARGET_USER=""
@@ -119,9 +120,15 @@ INSTALLED_DESKTOP=""
 INSTALLED_EXEC=""
 
 install_flatpak_zen() {
+    local fp_scope="--user"
+    [[ "$(id -u)" -eq 0 ]] && fp_scope="--system"
+
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        log_dry "flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
-        log_dry "flatpak install -y --noninteractive flathub ${ZEN_FLATPAK_ID}"
+        log_dry "flatpak remote-add ${fp_scope} --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
+        log_dry "flatpak install ${fp_scope} -y --noninteractive flathub ${ZEN_FLATPAK_ID}"
+        if [[ "$fp_scope" == "--system" ]]; then
+            log_dry "flatpak override --system --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
+        fi
         log_dry "(as ${TARGET_USER}) flatpak override --user --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
         INSTALLED_DESKTOP="$ZEN_FLATPAK_DESKTOP"
         return 0
@@ -132,19 +139,28 @@ install_flatpak_zen() {
         return 1
     fi
 
-    log_info "Configuring Flathub and installing ${ZEN_FLATPAK_ID}..."
-    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || return 1
-    if ! flatpak info "$ZEN_FLATPAK_ID" >/dev/null 2>&1; then
-        flatpak install -y --noninteractive flathub "$ZEN_FLATPAK_ID" || return 1
+    log_info "Configuring Flathub (${fp_scope}) and installing ${ZEN_FLATPAK_ID}..."
+    flatpak remote-add "$fp_scope" --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || return 1
+    if ! flatpak info "$fp_scope" "$ZEN_FLATPAK_ID" >/dev/null 2>&1; then
+        flatpak install "$fp_scope" -y --noninteractive flathub "$ZEN_FLATPAK_ID" || return 1
     else
-        log_info "${ZEN_FLATPAK_ID} already installed."
+        log_info "${ZEN_FLATPAK_ID} already installed (${fp_scope})."
     fi
 
+    if [[ "$fp_scope" == "--system" ]]; then
+        flatpak override --system \
+            --socket=wayland \
+            --env=MOZ_ENABLE_WAYLAND=1 \
+            --env=MOZ_DBUS_REMOTE=1 \
+            "$ZEN_FLATPAK_ID" || true
+    fi
+
+    # Best-effort per-user override so headless TTY/D-Bus issues never abort shim/MIME setup
     run_as_target_user flatpak override --user \
         --socket=wayland \
         --env=MOZ_ENABLE_WAYLAND=1 \
         --env=MOZ_DBUS_REMOTE=1 \
-        "$ZEN_FLATPAK_ID"
+        "$ZEN_FLATPAK_ID" || log_warn "User-level flatpak override skipped; system override active."
 
     INSTALLED_DESKTOP="$ZEN_FLATPAK_DESKTOP"
     return 0
@@ -209,6 +225,9 @@ install_tarball_zen() {
         if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
             log_warn "curl or tar missing; cannot download Zen Browser tarball."
             return 1
+        fi
+        if ! command -v xz >/dev/null 2>&1; then
+            log_warn "xz utility missing (install xz-utils); attempting tar --xz extraction anyway."
         fi
         local tmpdir archive
         tmpdir="$(mktemp -d)"
@@ -293,6 +312,7 @@ install_launcher_shim() {
 #!/usr/bin/env bash
 # Juno OS 1.0 — Native Wayland Zen Browser Launcher
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_DBUS_REMOTE=1
@@ -328,6 +348,9 @@ update_mimeapps_list() {
     fi
 
     mkdir -p "$mime_dir"
+    if [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
+        chown "${TARGET_USER}:${TARGET_GROUP}" "$mime_dir"
+    fi
     local keys=(
         "text/html"
         "application/xhtml+xml"

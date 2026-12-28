@@ -4,6 +4,7 @@
 # Zero hardcoded passwords or credentials.
 
 set -euo pipefail
+export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OS_BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -130,6 +131,7 @@ done
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
     log_dry "chown -R ${TARGET_USER}:${TARGET_USER} ${TARGET_HOME}/Downloads ${TARGET_HOME}/Documents ${TARGET_HOME}/Pictures ${TARGET_HOME}/Juno"
+    log_dry "mkdir -p ${TARGET_HOME}/.config && chown ${TARGET_USER}:${TARGET_USER} ${TARGET_HOME}/.config (plus user-dirs.dirs/user-dirs.locale if present)"
 elif [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
     TARGET_GROUP="$(id -gn "$TARGET_USER" 2>/dev/null || printf '%s' "$TARGET_USER")"
     chown -R "${TARGET_USER}:${TARGET_GROUP}" \
@@ -137,6 +139,14 @@ elif [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
         "${TARGET_HOME}/Documents" \
         "${TARGET_HOME}/Pictures" \
         "${TARGET_HOME}/Juno"
+    # Ensure ~/.config and existing xdg-user-dirs files are user-owned so xdg-user-dirs-update can save cleanly
+    mkdir -p "${TARGET_HOME}/.config"
+    chown "${TARGET_USER}:${TARGET_GROUP}" "${TARGET_HOME}/.config"
+    for f in "${TARGET_HOME}/.config/user-dirs.dirs" "${TARGET_HOME}/.config/user-dirs.locale"; do
+        if [[ -e "$f" ]]; then
+            chown "${TARGET_USER}:${TARGET_GROUP}" "$f"
+        fi
+    done
 fi
 
 if command -v xdg-user-dirs-update >/dev/null 2>&1; then

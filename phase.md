@@ -11,9 +11,9 @@
 
 ## Phase 1 — Minimal Bootable Debian 13 + niri Base (Neon High Plans/Audits, Helium Executes)
 - [x] Build idempotent Debian 13.8 provisioning scripts & configs inside `os-base/` (`niri` + `Super_L` + flat motion, `seatd`, PipeWire, BlueZ, NetworkManager, `xdg-desktop-portal`, `wlsunset`, `ufw`, `xdg-user-dirs` `~/Juno/{Word,Slides,Gallery}`, `udev` Windows SSD isolation skipping USB bus, `ext4` `noatime` fstab helper, `zram` `zstd` + `vm.swappiness=10`, Timeshift `rsync`, Zen Browser Flatpak/tarball/AppImage native Wayland default, and hardware profile detection for HP Victus / Celeron / VirtualBox) and pass `bash -n`, `--dry-run`, LF, TOML/JSON, and security checks.
-- [ ] Create clean Debian 13.8 (`amd64`) Netinst VirtualBox VM and take Snapshot 0.
-- [ ] Run `os-base/scripts/provision-base.sh` inside the Debian 13.8 VM and pass `os-base/scripts/verify-phase1.sh` (plus `shellcheck` inside the VM).
-- [ ] Verify clean boot to Wayland session + Zen Browser (Flatpak/tarball/AppImage, native Wayland) working in VirtualBox.
+- [x] Create clean Debian 13.8 (`amd64`) Netinst VirtualBox VM (`Juno-OS-DEv`) and take Snapshot 0.
+- [x] Run `os-base/scripts/provision-base.sh --allow-ssh --force-niri-config --apply-fstab` inside the Debian 13.8 VM and pass `os-base/scripts/verify-phase1.sh` (`31 PASS, 0 FAIL`; only expected pre-reboot `zram`/`bluetooth`/session warnings).
+- [x] Verify clean boot to `niri v25.02` Wayland session (`Virtual-1`, `1280x800@60Hz`, socket `wayland-1`) + Zen Browser (Flatpak `app.zen_browser.zen`) and `foot` running natively in VirtualBox.
 
 ## Phase 2 — Juno v2 App Bridge (Neon High Plans/Audits, Helium Executes)
 - [ ] Launch one shared local FastAPI backend for Juno v2 with Linux-safe relative paths.

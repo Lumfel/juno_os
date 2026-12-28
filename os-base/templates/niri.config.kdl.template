@@ -4,7 +4,7 @@
 //
 // Visual & Architecture Guardrails (rules.md):
 // - Flat, razor-thin architectural panes (shell renders 0.8px translucent Liquid Glass)
-// - Zero bubbly/bouncy overshoot animations (critically damped / cubic-bezier only)
+// - Zero bubbly/bouncy overshoot animations (ease-out-cubic / ease-out-quad only)
 // - Monochrome flat Liquid Glass controls — prefer-no-csd disables client titlebars
 // - Zero hardcoded passwords or credentials
 
@@ -80,42 +80,38 @@ layout {
     border {
         off
     }
-
-    shadow {
-        off
-    }
 }
 
-// Flat, zero-overshoot architectural motion (strictly no bounce/overshoot)
+// Flat, zero-overshoot architectural motion (native niri v25.02 easing curves; zero bounce/overshoot)
 animations {
     workspace-switch {
         duration-ms 180
-        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+        curve "ease-out-cubic"
     }
 
     window-open {
         duration-ms 160
-        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+        curve "ease-out-cubic"
     }
 
     window-close {
         duration-ms 130
-        curve "cubic-bezier" 0.4 0.0 1.0 1.0
+        curve "ease-out-quad"
     }
 
     horizontal-view-movement {
         duration-ms 180
-        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+        curve "ease-out-cubic"
     }
 
     window-movement {
         duration-ms 160
-        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+        curve "ease-out-cubic"
     }
 
     window-resize {
         duration-ms 150
-        curve "cubic-bezier" 0.22 1.0 0.36 1.0
+        curve "ease-out-cubic"
     }
 }
 
