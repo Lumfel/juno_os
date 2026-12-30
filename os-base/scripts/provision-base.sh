@@ -197,6 +197,7 @@ log_info "=== Juno OS Phase 1 Provisioning (target user: ${TARGET_USER}, home: $
 
 # 1. Core Debian 13.8 Wayland, audio, network, portal, storage & security packages
 CORE_PACKAGES=(
+    sudo
     seatd
     dbus-user-session
     pipewire
@@ -384,7 +385,7 @@ ensure_niri_service_paths() {
 configure_services_and_groups() {
     # Note: 'input' group intentionally omitted so unprivileged user apps cannot read
     # /dev/input/event* directly; seatd brokers Wayland input access securely.
-    local groups=(_seatd seat video render audio netdev)
+    local groups=(sudo _seatd seat video render audio netdev)
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "systemctl enable --now seatd NetworkManager bluetooth udisks2"
         log_dry "Add ${TARGET_USER} to existing groups among: ${groups[*]}"

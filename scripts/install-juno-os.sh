@@ -35,6 +35,8 @@ DISPLAY_NAME=""
 DISPLAY_NAME_SET=0
 TIMEZONE="Asia/Manila"
 WALLPAPERS_DIR=""
+ROOT_PREFIX=""
+WALLPAPERS_ONLY=0
 VM_MODE=0
 SKIP_PASSWD=0
 DRY_RUN=0
@@ -57,7 +59,9 @@ Options:
   --timezone <tz>         System timezone (default: Asia/Manila)
   --wallpapers <dir>      Optional directory of photos/videos to copy into ~<user>/Pictures/Wallpapers
   --vm                    VirtualBox / VM mode (skips physical USB HDD fstab tweaks)
-  --skip-passwd           Skip interactive `passwd <user>` inside juno-setup-user.sh
+  --skip-passwd           Skip interactive `passwd <user>` inside juno-setup-user.sh (existing users only)
+  --root <dir>            Optional filesystem root prefix for sandboxed wallpaper import
+  --import-wallpapers-only  Run only Step 12 wallpaper import into ~<user>/Pictures/Wallpapers
   --dry-run               Simulate the entire 12-step install without modifying the system
   -h, --help              Show this help message
 
@@ -97,6 +101,16 @@ while [[ $# -gt 0 ]]; do
             SKIP_PASSWD=1
             shift
             ;;
+        --root)
+            [[ $# -lt 2 ]] && { log_err "--root requires a directory path"; exit 2; }
+            [[ ! -d "$2" ]] && { log_err "--root directory does not exist: $2"; exit 2; }
+            ROOT_PREFIX="${2%/}"
+            shift 2
+            ;;
+        --import-wallpapers-only)
+            WALLPAPERS_ONLY=1
+            shift
+            ;;
         --dry-run)
             DRY_RUN=1
             shift
@@ -132,6 +146,10 @@ resolve_target_user() {
 resolve_user_home() {
     local user="$1"
     local home=""
+    if [[ -n "$ROOT_PREFIX" ]]; then
+        printf '%s/home/%s\n' "$ROOT_PREFIX" "$user"
+        return 0
+    fi
     if command -v getent >/dev/null 2>&1; then
         home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)"
     fi
@@ -143,6 +161,64 @@ resolve_user_home() {
         fi
     fi
     printf '%s\n' "$home"
+}
+
+import_wallpapers_dir() {
+    local src_dir="$1"
+    local dst_dir="$2"
+    local target_user="$3"
+
+    if [[ -z "$src_dir" ]]; then
+        log_info "No --wallpapers directory specified; skipping custom wallpaper copy."
+        return 0
+    fi
+    if [[ ! -d "$src_dir" ]]; then
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            log_dry "Wallpaper source '${src_dir}' not found locally; would copy supported media (.png .jpg .jpeg .webp .gif .avif .mp4 .webm) -> ${dst_dir}"
+            return 0
+        fi
+        log_err "Wallpaper directory does not exist: ${src_dir}"
+        return 1
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "mkdir -p ${dst_dir}"
+        log_dry "Copy supported media (.png .jpg .jpeg .webp .gif .avif .mp4 .webm) from ${src_dir} -> ${dst_dir}"
+        log_dry "chown -R ${target_user}:${target_user} ${dst_dir}"
+        return 0
+    fi
+
+    mkdir -p "$dst_dir"
+    local find_root="$src_dir"
+    [[ "$find_root" == -* ]] && find_root="./${find_root}"
+
+    local src_real dst_real
+    src_real="$(cd "$src_dir" && pwd -P)"
+    dst_real="$(cd "$dst_dir" && pwd -P)"
+
+    local copied=0
+    local media_file base
+    while IFS= read -r -d '' media_file; do
+        base="$(basename -- "$media_file")"
+        if [[ "$src_real" == "$dst_real" && "$(dirname -- "$media_file")" == "$src_dir" ]]; then
+            copied=$((copied + 1))
+            continue
+        fi
+        install -m 0644 -- "$media_file" "${dst_dir}/${base}"
+        copied=$((copied + 1))
+    done < <(
+        find "$find_root" -maxdepth 2 -type f \( \
+            -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o \
+            -iname '*.webp' -o -iname '*.gif' -o -iname '*.avif' -o \
+            -iname '*.mp4' -o -iname '*.webm' \
+        \) -print0
+    )
+
+    if [[ -z "$ROOT_PREFIX" && "$(id -u)" -eq 0 ]]; then
+        local target_group
+        target_group="$(id -gn "$target_user" 2>/dev/null || printf '%s' "$target_user")"
+        chown -R "${target_user}:${target_group}" "$(dirname -- "$dst_dir")"
+    fi
+    log_info "Copied ${copied} supported wallpaper file(s) into ${dst_dir}"
 }
 
 resolve_os_base_script() {
@@ -166,6 +242,23 @@ fi
 if [[ -z "$TIMEZONE" || "$TIMEZONE" == *".."* || ! "$TIMEZONE" =~ $TIMEZONE_REGEX ]]; then
     log_err "Invalid timezone '${TIMEZONE}'."
     exit 2
+fi
+
+if [[ "$WALLPAPERS_ONLY" -eq 1 ]]; then
+    if [[ "$DRY_RUN" -eq 0 && -z "$ROOT_PREFIX" && "$(id -u)" -ne 0 ]]; then
+        log_err "--import-wallpapers-only without --root/--dry-run requires root privileges."
+        exit 1
+    fi
+    TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
+    import_wallpapers_dir "$WALLPAPERS_DIR" "${TARGET_HOME}/Pictures/Wallpapers" "$TARGET_USER"
+    exit 0
+fi
+
+if [[ "$DRY_RUN" -eq 0 && "$SKIP_PASSWD" -eq 1 ]]; then
+    if ! id "$TARGET_USER" >/dev/null 2>&1; then
+        log_err "Refusing --skip-passwd when creating brand-new user '${TARGET_USER}': --skip-passwd is only allowed for an already-existing user."
+        exit 2
+    fi
 fi
 
 if [[ "$DRY_RUN" -eq 0 && "$(id -u)" -ne 0 ]]; then
@@ -223,6 +316,16 @@ STEP2_ARGS=(--target-user "$TARGET_USER" --timezone "$TIMEZONE")
 [[ "$VM_MODE" -eq 0 ]] && STEP2_ARGS+=(--apply-fstab)
 [[ "$DRY_RUN" -eq 1 ]] && STEP2_ARGS+=(--dry-run)
 bash "$PROVISION_BASE_SCRIPT" "${STEP2_ARGS[@]}"
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    log_dry "usermod -aG sudo ${TARGET_USER} (guaranteed after provision-base.sh installs sudo)"
+else
+    if ! command -v sudo >/dev/null 2>&1 || ! getent group sudo >/dev/null 2>&1; then
+        log_err "'sudo' package or 'sudo' group is missing after provision-base.sh; cannot grant sudo privileges to '${TARGET_USER}'."
+        exit 1
+    fi
+    usermod -aG sudo "$TARGET_USER"
+    log_info "Ensured '${TARGET_USER}' is a member of the 'sudo' group."
+fi
 
 # 3. XDG user directories + ~/Juno/{Word,Slides,Gallery}
 log_step "3/12" "os-base/scripts/setup-user-dirs.sh"
@@ -317,40 +420,7 @@ fi
 log_step "12/12" "Optional Wallpapers Import"
 TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
 WALLPAPERS_DST="${TARGET_HOME}/Pictures/Wallpapers"
-
-if [[ -z "$WALLPAPERS_DIR" ]]; then
-    log_info "No --wallpapers directory specified; skipping custom wallpaper copy."
-else
-    if [[ ! -d "$WALLPAPERS_DIR" ]]; then
-        if [[ "$DRY_RUN" -eq 1 ]]; then
-            log_dry "Wallpaper source '${WALLPAPERS_DIR}' not found locally; would copy supported media (.png .jpg .jpeg .webp .gif .avif .mp4 .webm) -> ${WALLPAPERS_DST}"
-        else
-            log_err "Wallpaper directory does not exist: ${WALLPAPERS_DIR}"
-            exit 1
-        fi
-    elif [[ "$DRY_RUN" -eq 1 ]]; then
-        log_dry "mkdir -p ${WALLPAPERS_DST}"
-        log_dry "Copy supported media (.png .jpg .jpeg .webp .gif .avif .mp4 .webm) from ${WALLPAPERS_DIR} -> ${WALLPAPERS_DST}"
-        log_dry "chown -R ${TARGET_USER}:${TARGET_USER} ${WALLPAPERS_DST}"
-    else
-        TARGET_GROUP="$(id -gn "$TARGET_USER" 2>/dev/null || printf '%s' "$TARGET_USER")"
-        mkdir -p "$WALLPAPERS_DST"
-        copied=0
-        while IFS= read -r -d '' media_file; do
-            base="$(basename "$media_file")"
-            install -m 0644 "$media_file" "${WALLPAPERS_DST}/${base}"
-            copied=$((copied + 1))
-        done < <(
-            find "$WALLPAPERS_DIR" -maxdepth 2 -type f \( \
-                -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o \
-                -iname '*.webp' -o -iname '*.gif' -o -iname '*.avif' -o \
-                -iname '*.mp4' -o -iname '*.webm' \
-            \) -print0
-        )
-        chown -R "${TARGET_USER}:${TARGET_GROUP}" "${TARGET_HOME}/Pictures"
-        log_info "Copied ${copied} supported wallpaper file(s) into ${WALLPAPERS_DST}"
-    fi
-fi
+import_wallpapers_dir "$WALLPAPERS_DIR" "$WALLPAPERS_DST" "$TARGET_USER"
 
 log_info "=== Juno OS 1.0 Installation Sequence Complete ==="
 log_info "Verify installation with: bash scripts/verify-install.sh --user ${TARGET_USER}"

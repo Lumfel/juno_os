@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -311,3 +312,325 @@ class TestVerifyInstallAndProfileFallback:
             notes_path=tmp_path / "missing-notes.toml",
         )
         assert state2.owner_display_name == "Custom Name"
+
+
+def _write_exec_stub(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+
+
+def _build_valid_verify_fixture(tmp_path: Path, user: str = "alice") -> tuple[Path, Path]:
+    """Construct a complete sysroot + temporary git repo passing all 8 verify-install.sh checks."""
+    sysroot = tmp_path / "sysroot"
+    repo_dir = tmp_path / "repo"
+
+    # 1. getty@tty1 autologin drop-in with consecutive blank ExecStart= reset + exact agetty line
+    dropin = sysroot / "etc/systemd/system/getty@tty1.service.d/autologin.conf"
+    dropin.parent.mkdir(parents=True, exist_ok=True)
+    dropin.write_text(
+        f"[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin {user} --noclear %I $TERM\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    # 2. JUNO_NIRI_STARTING guard in user + skel .bash_profile
+    profile_body = (
+        "# >>> juno-tty1-niri-session >>>\n"
+        'if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then\n'
+        "    export JUNO_NIRI_STARTING=1\n"
+        "    exec niri-session\n"
+        "fi\n"
+        "# <<< juno-tty1-niri-session <<<\n"
+    )
+    for prof in (
+        sysroot / "home" / user / ".bash_profile",
+        sysroot / "etc/skel/.bash_profile",
+    ):
+        prof.parent.mkdir(parents=True, exist_ok=True)
+        prof.write_text(profile_body, encoding="utf-8", newline="\n")
+
+    # 3. /etc/skel/.config/juno seeded TOMLs
+    skel_juno = sysroot / "etc/skel/.config/juno"
+    skel_juno.mkdir(parents=True, exist_ok=True)
+    for fname in ("shell.toml", "boot.toml", "commands.toml", "bridge.toml"):
+        (skel_juno / fname).write_text("schema_version = 1\n", encoding="utf-8", newline="\n")
+
+    # 4 & 5. juno-shell-launch, juno-bridge.service, juno-bridge-daemon
+    _write_exec_stub(sysroot / "usr/local/bin/juno-shell-launch")
+    _write_exec_stub(sysroot / "usr/local/bin/juno-bridge-daemon")
+    bridge_unit = sysroot / "usr/local/lib/systemd/user/juno-bridge.service"
+    bridge_unit.parent.mkdir(parents=True, exist_ok=True)
+    bridge_unit.write_text("[Unit]\nDescription=Juno Bridge\n", encoding="utf-8", newline="\n")
+
+    # 6. Zen Browser xdg-download override
+    zen_ov = sysroot / "var/lib/flatpak/overrides/app.zen_browser.zen"
+    zen_ov.parent.mkdir(parents=True, exist_ok=True)
+    zen_ov.write_text("[Context]\nfilesystems=xdg-download;\nshared=network;\n", encoding="utf-8", newline="\n")
+
+    # 7. juno-pkg-install binary, desktop entry & MIME defaults
+    _write_exec_stub(sysroot / "usr/local/bin/juno-pkg-install")
+    pkg_desktop = sysroot / "usr/local/share/applications/juno-pkg-install.desktop"
+    pkg_desktop.parent.mkdir(parents=True, exist_ok=True)
+    pkg_desktop.write_text("[Desktop Entry]\nName=Juno Package Installer\n", encoding="utf-8", newline="\n")
+
+    mimeapps = sysroot / "home" / user / ".config/mimeapps.list"
+    mimeapps.parent.mkdir(parents=True, exist_ok=True)
+    mimeapps.write_text(
+        "[Default Applications]\n"
+        "application/vnd.debian.binary-package=juno-pkg-install.desktop\n"
+        "application/x-deb=juno-pkg-install.desktop\n"
+        "application/vnd.flatpak.ref=juno-pkg-install.desktop\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    # 8. Clean git checkout at repo/vendor/juno_v2
+    vendor_dir = repo_dir / "vendor/juno_v2"
+    vendor_dir.mkdir(parents=True, exist_ok=True)
+    (vendor_dir / "README.md").write_text("# Juno v2 read-only fixture\n", encoding="utf-8", newline="\n")
+    subprocess.run(["git", "init"], cwd=str(vendor_dir), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@juno.local"], cwd=str(vendor_dir), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Juno Test"], cwd=str(vendor_dir), check=True, capture_output=True)
+    subprocess.run(["git", "add", "README.md"], cwd=str(vendor_dir), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=str(vendor_dir), check=True, capture_output=True)
+
+    return sysroot, repo_dir
+
+
+class TestCounterAuditBehavioralVerifierAndInstaller:
+    def test_verify_install_passes_on_valid_fixture(self, tmp_path: Path) -> None:
+        sysroot, repo_dir = _build_valid_verify_fixture(tmp_path, user="alice")
+        proc = _run_bash(
+            [
+                str(VERIFY_SCRIPT),
+                "--root",
+                str(sysroot),
+                "--repo-dir",
+                str(repo_dir),
+                "--user",
+                "alice",
+            ]
+        )
+        assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        assert "0 WARN, 0 FAIL" in proc.stdout
+
+    def test_verify_install_fails_when_blank_execstart_reset_missing_or_non_consecutive(
+        self, tmp_path: Path
+    ) -> None:
+        sysroot, repo_dir = _build_valid_verify_fixture(tmp_path, user="alice")
+        dropin = sysroot / "etc/systemd/system/getty@tty1.service.d/autologin.conf"
+
+        # Case 1: Missing blank `ExecStart=` reset line entirely
+        dropin.write_text(
+            "[Service]\nExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        proc1 = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc1.returncode == 1
+        assert "[FAIL] getty@tty1 autologin drop-in" in proc1.stdout
+
+        # Case 2: Non-consecutive `ExecStart=` reset line
+        dropin.write_text(
+            "[Service]\nExecStart=\nType=idle\nExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        proc2 = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc2.returncode == 1
+        assert "[FAIL] getty@tty1 autologin drop-in" in proc2.stdout
+
+    def test_verify_install_fails_on_wrong_autologin_user(self, tmp_path: Path) -> None:
+        sysroot, repo_dir = _build_valid_verify_fixture(tmp_path, user="alice")
+        dropin = sysroot / "etc/systemd/system/getty@tty1.service.d/autologin.conf"
+        dropin.write_text(
+            "[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin bob --noclear %I $TERM\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        proc = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc.returncode == 1
+        assert "[FAIL] getty@tty1 autologin drop-in" in proc.stdout
+
+    def test_verify_install_fails_closed_on_dirty_missing_corrupt_vendor_or_missing_git(
+        self, tmp_path: Path
+    ) -> None:
+        sysroot, repo_dir = _build_valid_verify_fixture(tmp_path, user="alice")
+        vendor_dir = repo_dir / "vendor/juno_v2"
+
+        # 1. Dirty vendor/juno_v2 (untracked file)
+        dirty_file = vendor_dir / "untracked.txt"
+        dirty_file.write_text("dirty\n", encoding="utf-8")
+        proc_dirty = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc_dirty.returncode == 1
+        assert "[FAIL] vendor/juno_v2 has local modifications" in proc_dirty.stdout
+        dirty_file.unlink()
+
+        # 2. Missing git binary -> hard FAIL (not WARN)
+        proc_no_git = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"],
+            env_override={"JUNO_GIT_BIN": "juno-nonexistent-git-binary"},
+        )
+        assert proc_no_git.returncode == 1
+        assert "[FAIL] git binary" in proc_no_git.stdout
+
+        # 3. Missing vendor/juno_v2/.git -> hard FAIL (not WARN)
+        (vendor_dir / ".git").rename(vendor_dir / ".git_hidden")
+        proc_no_dotgit = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc_no_dotgit.returncode == 1
+        assert "[FAIL] vendor/juno_v2/.git missing" in proc_no_dotgit.stdout
+
+        # 4. Corrupt vendor/juno_v2/.git causing non-zero `git status` exit -> hard FAIL
+        (vendor_dir / ".git").write_text("gitdir: /nonexistent/broken/gitdir\n", encoding="utf-8")
+        proc_broken_git = _run_bash(
+            [str(VERIFY_SCRIPT), "--root", str(sysroot), "--repo-dir", str(repo_dir), "--user", "alice"]
+        )
+        assert proc_broken_git.returncode == 1
+        assert "[FAIL] git status failed" in proc_broken_git.stdout
+
+    @pytest.mark.parametrize(
+        "bad_user",
+        ["Root", "root", "../etc", "bad user", "123user", "user;id", "a" * 33],
+    )
+    def test_verify_install_rejects_invalid_user_before_resolving_home(
+        self, tmp_path: Path, bad_user: str
+    ) -> None:
+        proc = _run_bash([str(VERIFY_SCRIPT), "--user", bad_user])
+        assert proc.returncode == 2
+        assert "=== Juno OS Post-Install Verification" not in proc.stdout
+        assert "[FAIL]" in proc.stderr
+
+    def test_juno_setup_user_rejects_skip_passwd_for_new_user_and_writes_valid_toml_with_quotes_and_backslashes(
+        self, tmp_path: Path
+    ) -> None:
+        # 1. Direct invocation (no --root) for a non-existent user with --skip-passwd -> rejected
+        proc_direct = _run_bash(
+            [str(SETUP_USER_SCRIPT), "--user", "juno_nonexistent_newuser_99", "--skip-passwd"]
+        )
+        assert proc_direct.returncode == 2
+        assert "Refusing --skip-passwd" in proc_direct.stderr
+
+        # 2. Sandboxed --root invocation where 'newdev' is absent from /etc/passwd -> rejected
+        sysroot = tmp_path / "sysroot"
+        (sysroot / "etc").mkdir(parents=True)
+        (sysroot / "etc/passwd").write_text(
+            "alice:x:1000:1000:Alice:/home/alice:/bin/bash\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        proc_new = _run_bash(
+            [
+                str(SETUP_USER_SCRIPT),
+                "--root",
+                str(sysroot),
+                "--user",
+                "newdev",
+                "--skip-passwd",
+            ]
+        )
+        assert proc_new.returncode == 2
+        assert "Refusing --skip-passwd" in proc_new.stderr
+        assert not (sysroot / "home/newdev/.config/juno/profile.toml").exists()
+
+        # 3. Existing user 'alice' WITH --skip-passwd and display name containing quotes & backslashes
+        boot_dir = sysroot / "home/alice/.config/juno"
+        boot_dir.mkdir(parents=True, exist_ok=True)
+        boot_toml = boot_dir / "boot.toml"
+        boot_toml.write_text(
+            'schema_version = 1\n\n[boot]\nowner_display_name = ""\nlanding_theme = "sill"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        tricky_name = r'Alex "Ace" \ Dev'
+        proc_ok = _run_bash(
+            [
+                str(SETUP_USER_SCRIPT),
+                "--root",
+                str(sysroot),
+                "--user",
+                "alice",
+                "--display-name",
+                tricky_name,
+                "--timezone",
+                "Asia/Manila",
+                "--skip-passwd",
+            ]
+        )
+        assert proc_ok.returncode == 0, f"stderr:\n{proc_ok.stderr}\nstdout:\n{proc_ok.stdout}"
+
+        profile_toml = boot_dir / "profile.toml"
+        assert profile_toml.is_file()
+        parsed_profile = tomllib.loads(profile_toml.read_text(encoding="utf-8"))
+        assert parsed_profile["schema_version"] == 1
+        assert parsed_profile["profile"]["username"] == "alice"
+        assert parsed_profile["profile"]["display_name"] == tricky_name
+        assert parsed_profile["profile"]["timezone"] == "Asia/Manila"
+
+        parsed_boot = tomllib.loads(boot_toml.read_text(encoding="utf-8"))
+        assert parsed_boot["boot"]["owner_display_name"] == tricky_name
+
+    def test_sudo_package_and_group_guaranteed_across_provision_and_installer(self) -> None:
+        prov_text = (REPO_ROOT / "os-base/scripts/provision-base.sh").read_text(encoding="utf-8")
+        assert "\n    sudo\n" in prov_text
+        assert "local groups=(sudo _seatd" in prov_text
+
+        proc = _run_bash([str(INSTALL_SCRIPT), "--user", "alice", "--vm", "--dry-run"])
+        assert proc.returncode == 0, proc.stderr
+        assert "apt-get install -y --no-install-recommends sudo " in proc.stdout
+        assert "usermod -aG sudo alice" in proc.stdout
+
+    def test_wallpaper_copy_handles_spaces_quotes_ampersands_and_special_chars(
+        self, tmp_path: Path
+    ) -> None:
+        sysroot = tmp_path / "sysroot"
+        sysroot.mkdir()
+        src_wp = tmp_path / "usb wallpapers & photos (1)"
+        nested = src_wp / "Sub Folder (2)"
+        nested.mkdir(parents=True)
+
+        special_files = {
+            "My Beach (1) & Sun.png": b"\x89PNG-beach-bytes",
+            "Cafe 'Night' $HOME [4K].webp": b"RIFF-webp-bytes",
+            "-leading-dash wallpaper.jpg": b"\xff\xd8\xff-jpg-bytes",
+        }
+        for name, payload in special_files.items():
+            (src_wp / name).write_bytes(payload)
+
+        nested_name = "Aurora (2) & 'Stars'.MP4"
+        nested_bytes = b"\x00\x00\x00\x18ftypmp42"
+        (nested / nested_name).write_bytes(nested_bytes)
+        (src_wp / "README & Notes (ignore).txt").write_text("not media\n", encoding="utf-8")
+
+        proc = _run_bash(
+            [
+                str(INSTALL_SCRIPT),
+                "--root",
+                str(sysroot),
+                "--user",
+                "alice",
+                "--wallpapers",
+                str(src_wp),
+                "--import-wallpapers-only",
+            ]
+        )
+        assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+
+        dst_wp = sysroot / "home/alice/Pictures/Wallpapers"
+        for name, payload in special_files.items():
+            copied = dst_wp / name
+            assert copied.is_file(), f"Missing copied wallpaper: {name}"
+            assert copied.read_bytes() == payload
+        assert (dst_wp / nested_name).read_bytes() == nested_bytes
+        assert not (dst_wp / "README & Notes (ignore).txt").exists()
