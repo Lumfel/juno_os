@@ -16,6 +16,7 @@ import urllib.request
 
 DEFAULT_SHELL_TOML = "~/.config/juno/shell.toml"
 DEFAULT_BOOT_TOML = "~/.config/juno/boot.toml"
+DEFAULT_PROFILE_TOML = "~/.config/juno/profile.toml"
 DEFAULT_DEVIFER_NOTES = "~/.local/share/juno/devifer/notes.toml"
 SYSTEM_HW_PROFILE = "/etc/juno/hardware-profile.toml"
 USER_HW_PROFILE = "~/.config/juno/hardware-profile.toml"
@@ -616,6 +617,12 @@ def load_shell_state(
     takeover_on = bool(b_data.get("boot_notes_takeover", {}).get("enabled", True))
     notes = load_boot_takeover_notes(notes_path) if takeover_on else []
 
+    owner_display_name = str(boot_sec.get("owner_display_name", "")).strip()
+    if not owner_display_name:
+        p_path = b_path.parent / "profile.toml" if boot_path is not None else expand_path(DEFAULT_PROFILE_TOML)
+        p_data = read_toml_safe(p_path)
+        owner_display_name = str(p_data.get("profile", {}).get("display_name", "")).strip()
+
     return ShellState(
         theme=theme,
         edition=edition,
@@ -652,7 +659,7 @@ def load_shell_state(
         glass_blur=glass_blur,
         boot_enabled=bool(boot_sec.get("enabled", True)),
         final_landing_theme=final_landing,
-        owner_display_name=str(boot_sec.get("owner_display_name", "")).strip(),
+        owner_display_name=owner_display_name,
         slingshot_tension=tension,
         wave_energy=energy,
         boot_notes_takeover=takeover_on,

@@ -18,17 +18,19 @@ REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DRY_RUN=0
 SKIP_APT=0
 SET_SILL_DEFAULT=0
+TARGET_USER_ARG=""
 TIMEZONE_ARG=""
 DEFAULT_TIMEZONE="Asia/Manila"
 
 usage() {
     cat <<'EOF'
 Usage: juno-shell-ui/setup-in-vm.sh [OPTIONS]
-  --dry-run           Print planned install actions without making changes
-  --skip-apt          Skip apt-get dependency installation
-  --set-sill-default  Set appearance.theme = "sill" & show_desktop_icons = true in ~/.config/juno/shell.toml
-  --timezone <TZ>     Timezone to apply when system is still Etc/UTC (default: Asia/Manila)
-  -h, --help          Show help
+  --dry-run             Print planned install actions without making changes
+  --skip-apt            Skip apt-get dependency installation
+  --set-sill-default    Set appearance.theme = "sill" & show_desktop_icons = true in ~/.config/juno/shell.toml
+  --target-user <user>  Target non-root user account (default: $SUDO_USER or current user)
+  --timezone <TZ>       Timezone to apply when system is still Etc/UTC (default: Asia/Manila)
+  -h, --help            Show help
 EOF
 }
 
@@ -37,6 +39,9 @@ while [[ $# -gt 0 ]]; do
         --dry-run)          DRY_RUN=1; shift ;;
         --skip-apt)         SKIP_APT=1; shift ;;
         --set-sill-default) SET_SILL_DEFAULT=1; shift ;;
+        --target-user)
+            [[ $# -lt 2 ]] && { echo "[ERROR] --target-user requires a username" >&2; exit 2; }
+            TARGET_USER_ARG="$2"; shift 2 ;;
         --timezone)
             [[ $# -lt 2 ]] && { echo "[ERROR] --timezone requires a timezone (e.g. Asia/Manila)" >&2; exit 2; }
             TIMEZONE_ARG="$2"; shift 2 ;;
@@ -45,7 +50,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-TARGET_USER="${SUDO_USER:-$(id -un)}"
+TARGET_USER="${TARGET_USER_ARG:-${SUDO_USER:-$(id -un)}}"
 TARGET_HOME="$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || echo "${HOME}")"
 TARGET_GROUP="$(id -gn "$TARGET_USER" 2>/dev/null || echo "$TARGET_USER")"
 
