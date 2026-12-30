@@ -534,5 +534,692 @@ class TestGameModeIPCMonitorCommandsAndUI(unittest.TestCase):
         self.assertIn("ensure_game_mode_commands", setup_sh)
 
 
+class TestDualAuditGameModeHardening(unittest.TestCase):
+    @staticmethod
+    def _write_fake_proc(
+        root: Path,
+        pid: int,
+        comm: str,
+        argv: list[str] | None,
+        starttime: int | None,
+    ) -> Path:
+        pdir = root / str(pid)
+        pdir.mkdir(parents=True, exist_ok=True)
+        (pdir / "comm").write_text(comm + "\n", encoding="utf-8")
+        if argv is not None:
+            raw_cmd = b"\x00".join(a.encode("utf-8") for a in argv) + b"\x00"
+            (pdir / "cmdline").write_bytes(raw_cmd)
+        if starttime is not None:
+            # Field 1=pid, Field 2=(comm), Field 3=state (rest[0]) ... Field 22=starttime (rest[19])
+            rest = ["S"] + ["0"] * 18 + [str(starttime), "0", "0"]
+            (pdir / "stat").write_text(f"{pid} ({comm}) " + " ".join(rest) + "\n", encoding="utf-8")
+        return pdir
+
+    def test_manual_on_survives_recover_while_dead_run_recovers(self) -> None:
+        from host.game_mode import recover_game_mode
+
+        with tempfile.TemporaryDirectory() as tmp:
+            st_path = Path(tmp) / "juno-game-mode.json"
+            h = FakeOpsHarness(profile="full_victus", current_power="balanced")
+            ops = h.build()
+
+            # 1. Manual `on` stores mode="manual", owner_pid=None, owner_start_time=None
+            res_on = enter_game_mode(mode="manual", state_path=st_path, ops=ops)
+            self.assertTrue(res_on["ok"])
+            saved = read_state_file(st_path)
+            assert saved is not None
+            self.assertEqual(saved["mode"], "manual")
+            self.assertIsNone(saved["owner_pid"])
+            self.assertIsNone(saved["owner_start_time"])
+
+            # Shell restart invokes `recover_game_mode`: manual session MUST survive untouched
+            rec_manual = recover_game_mode(state_path=st_path, ops=ops)
+            self.assertTrue(rec_manual["ok"])
+            self.assertFalse(rec_manual["recovered"])
+            self.assertEqual(rec_manual["reason"], "manual_mode")
+            self.assertTrue(st_path.is_file())
+            self.assertEqual(h.inhibitor_stops, [])
+            self.assertEqual(h.power_set_calls, ["performance"])
+
+            # Cleanly exit manual session
+            self.assertTrue(exit_game_mode(state_path=st_path, ops=ops)["ok"])
+
+            # 2. `run` mode stores mode="run", owner_pid, and owner_start_time
+            h_run = FakeOpsHarness(profile="full_victus", current_power="balanced")
+            base_run_ops = h_run.build()
+            run_ops = SystemOps(
+                send_ipc=base_run_ops.send_ipc,
+                get_power_profile=base_run_ops.get_power_profile,
+                set_power_profile=base_run_ops.set_power_profile,
+                start_inhibitor=base_run_ops.start_inhibitor,
+                stop_inhibitor=base_run_ops.stop_inhibitor,
+                unload_ollama=base_run_ops.unload_ollama,
+                signal_monitors=base_run_ops.signal_monitors,
+                which=base_run_ops.which,
+                now_iso=base_run_ops.now_iso,
+                detect_profile=base_run_ops.detect_profile,
+                read_pid_start_time=lambda pid: 777111 if pid == 91234 else 888222,
+            )
+            enter_game_mode(mode="run", owner_pid=91234, state_path=st_path, ops=run_ops)
+            saved_run = read_state_file(st_path)
+            assert saved_run is not None
+            self.assertEqual(saved_run["mode"], "run")
+            self.assertEqual(saved_run["owner_pid"], 91234)
+            self.assertEqual(saved_run["owner_start_time"], 777111)
+            self.assertEqual(saved_run["inhibitor_start_time"], 888222)
+
+            rec_dead = recover_game_mode(
+                state_path=st_path, ops=run_ops, pid_alive_fn=lambda _pid, _st: False
+            )
+            self.assertTrue(rec_dead["recovered"])
+            self.assertEqual(rec_dead["reason"], "dead_owner_pid")
+            self.assertFalse(st_path.exists())
+            self.assertEqual(h_run.power_set_calls, ["performance", "balanced"])
+
+    def test_pid_reuse_rejection_via_start_time_and_inhibitor_cmdline_verification(self) -> None:
+        from unittest import mock
+        from host.game_mode import (
+            _default_is_pid_alive,
+            _default_start_inhibitor,
+            _default_stop_inhibitor,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proc_root = Path(tmp)
+            # 1. Owner PID check: exact start time + python3 matches; start-time mismatch or wrong exe rejected
+            self._write_fake_proc(
+                proc_root,
+                5150,
+                "python3",
+                ["/usr/bin/python3", "/opt/juno/host/game_mode.py", "run", "--", "./game"],
+                starttime=314159,
+            )
+            self.assertTrue(
+                _default_is_pid_alive(
+                    5150, 314159, expected_exe="python3", proc_root=proc_root
+                )
+            )
+            # PID reused by a newer python3 process (starttime changed) -> MUST return False
+            self.assertFalse(
+                _default_is_pid_alive(
+                    5150, 111111, expected_exe="python3", proc_root=proc_root
+                )
+            )
+            # PID reused by unrelated binary -> MUST return False
+            self.assertFalse(
+                _default_is_pid_alive(
+                    5150, 314159, expected_exe="firefox", proc_root=proc_root
+                )
+            )
+
+            # 2. Inhibitor stop check:
+            # Generic `sleep 60` MUST NEVER match (previously `"sleep" in raw` matched any user sleep!)
+            self._write_fake_proc(
+                proc_root,
+                6001,
+                "sleep",
+                ["/usr/bin/sleep", "60"],
+                starttime=500000,
+            )
+            killed: list[tuple[str, int, int]] = []
+            self.assertFalse(
+                _default_stop_inhibitor(
+                    6001,
+                    500000,
+                    proc_root=proc_root,
+                    killpg_fn=lambda pg, sig: killed.append(("killpg", pg, sig)),
+                    kill_fn=lambda p, sig: killed.append(("kill", p, sig)),
+                )
+            )
+            self.assertEqual(killed, [])
+
+            # Missing `/proc/<pid>/cmdline` MUST NEVER fall through to killpg/kill
+            self._write_fake_proc(proc_root, 6002, "systemd-inhibit", None, starttime=500000)
+            self.assertFalse(
+                _default_stop_inhibitor(
+                    6002,
+                    500000,
+                    proc_root=proc_root,
+                    killpg_fn=lambda pg, sig: killed.append(("killpg", pg, sig)),
+                    kill_fn=lambda p, sig: killed.append(("kill", p, sig)),
+                )
+            )
+            self.assertEqual(killed, [])
+
+            # Exact `systemd-inhibit` argv[0] basename WITH wrong start time -> REJECTED
+            self._write_fake_proc(
+                proc_root,
+                6003,
+                "systemd-inhibit",
+                ["/usr/bin/systemd-inhibit", "--what=idle:sleep", "sleep", "infinity"],
+                starttime=999999,
+            )
+            self.assertFalse(
+                _default_stop_inhibitor(
+                    6003,
+                    500000,
+                    proc_root=proc_root,
+                    killpg_fn=lambda pg, sig: killed.append(("killpg", pg, sig)),
+                    kill_fn=lambda p, sig: killed.append(("kill", p, sig)),
+                )
+            )
+            self.assertEqual(killed, [])
+
+            # Exact `systemd-inhibit` argv[0] basename WITH matching start time -> ALLOWED
+            self.assertTrue(
+                _default_stop_inhibitor(
+                    6003,
+                    999999,
+                    proc_root=proc_root,
+                    killpg_fn=lambda pg, sig: killed.append(("killpg", pg, sig)),
+                    kill_fn=lambda p, sig: killed.append(("kill", p, sig)),
+                )
+            )
+            self.assertEqual(len(killed), 1)
+            self.assertEqual(killed[0][1], 6003)
+
+            # 3. `_default_start_inhibitor` returns None if systemd-inhibit dies immediately after spawn
+            class _DeadInhibitorProc:
+                pid = 6099
+
+                def poll(self) -> int | None:
+                    return 1
+
+                def wait(self, timeout: float | None = None) -> int:
+                    return 1
+
+            with mock.patch("shutil.which", return_value="/usr/bin/systemd-inhibit"), mock.patch(
+                "sys.platform", "linux"
+            ), mock.patch("subprocess.Popen", return_value=_DeadInhibitorProc()):
+                self.assertIsNone(_default_start_inhibitor(settle_sec=0.0))
+
+    def test_safe_signal_monitors_ignores_vim_pytest_and_untrusted_paths(self) -> None:
+        from host.game_mode import (
+            MONITOR_SCRIPT_PATH,
+            _default_signal_monitors,
+            is_juno_monitor_cmdline,
+        )
+
+        # Direct unit checks on argv classifier
+        self.assertTrue(
+            is_juno_monitor_cmdline(["/usr/bin/python3", str(MONITOR_SCRIPT_PATH)])
+        )
+        self.assertTrue(
+            is_juno_monitor_cmdline(["python3.13", "-B", "-u", str(MONITOR_SCRIPT_PATH)])
+        )
+        # Dangerous false-positive cases that previously received lethal SIGUSR1:
+        self.assertFalse(is_juno_monitor_cmdline(["vim", str(MONITOR_SCRIPT_PATH)]))
+        self.assertFalse(is_juno_monitor_cmdline(["/usr/bin/nvim", "juno_monitor.py"]))
+        self.assertFalse(
+            is_juno_monitor_cmdline(["/usr/bin/python3", "-m", "pytest", str(MONITOR_SCRIPT_PATH)])
+        )
+        self.assertFalse(
+            is_juno_monitor_cmdline(["/usr/bin/python3", "-c", f"open({str(MONITOR_SCRIPT_PATH)!r})"])
+        )
+        self.assertFalse(
+            is_juno_monitor_cmdline(["/usr/bin/python3", str(MONITOR_SCRIPT_PATH), "--dry-run"])
+        )
+        self.assertFalse(
+            is_juno_monitor_cmdline(["/usr/bin/python3", "/tmp/untrusted/juno_monitor.py"])
+        )
+
+        # Full /proc directory scan test
+        with tempfile.TemporaryDirectory() as tmp:
+            proc_root = Path(tmp)
+            self._write_fake_proc(
+                proc_root, 2001, "vim", ["vim", str(MONITOR_SCRIPT_PATH)], 100
+            )
+            self._write_fake_proc(
+                proc_root,
+                2002,
+                "python3",
+                ["/usr/bin/python3", "-m", "pytest", "tests/test_juno_monitor.py"],
+                101,
+            )
+            self._write_fake_proc(
+                proc_root,
+                2003,
+                "python3",
+                ["/usr/bin/python3", "/tmp/juno_monitor.py"],
+                102,
+            )
+            self._write_fake_proc(
+                proc_root,
+                2004,
+                "python3",
+                ["/usr/bin/python3", "-B", str(MONITOR_SCRIPT_PATH)],
+                103,
+            )
+
+            signaled_pids: list[int] = []
+            count = _default_signal_monitors(
+                True,
+                proc_root=proc_root,
+                expected_script=MONITOR_SCRIPT_PATH,
+                kill_fn=lambda pid, _sig: signaled_pids.append(pid),
+            )
+            self.assertEqual(count, 1)
+            self.assertEqual(signaled_pids, [2004])
+
+    def test_flock_serialization_prevents_concurrent_power_profile_corruption(self) -> None:
+        import threading
+        import time
+        from host.game_mode import game_mode_lock, lock_file_path_for
+
+        with tempfile.TemporaryDirectory() as tmp:
+            st_path = Path(tmp) / "juno-game-mode.json"
+
+            # 1. Verify `game_mode_lock` acquires & releases flock on `juno-game-mode.lock` and supports re-entry
+            flock_ops: list[int] = []
+            with game_mode_lock(st_path, flock_fn=lambda _fd, op: flock_ops.append(op)) as lpath:
+                self.assertEqual(lpath, lock_file_path_for(st_path))
+                self.assertTrue(lpath.is_file())
+                # Re-entrant acquisition in same thread (used by recover -> exit_game_mode) must not deadlock
+                with game_mode_lock(st_path, flock_fn=lambda _fd, op: flock_ops.append(op)):
+                    pass
+            self.assertEqual(len(flock_ops), 2)  # 1 LOCK_EX + 1 LOCK_UN
+
+            # 2. Concurrent threads calling `enter_game_mode` simultaneously must serialize cleanly
+            # and NEVER overwrite `previous.power_profile` ("balanced") with `"performance"`.
+            shared_power = {"cur": "balanced"}
+            enter_results: list[dict[str, object]] = []
+            barrier = threading.Barrier(2)
+
+            def _slow_set_power(prof: str) -> bool:
+                time.sleep(0.03)
+                shared_power["cur"] = prof
+                return True
+
+            def _worker() -> None:
+                h = FakeOpsHarness(profile="full_victus")
+                base = h.build()
+                ops = SystemOps(
+                    send_ipc=base.send_ipc,
+                    get_power_profile=lambda: shared_power["cur"],
+                    set_power_profile=_slow_set_power,
+                    start_inhibitor=base.start_inhibitor,
+                    stop_inhibitor=base.stop_inhibitor,
+                    unload_ollama=base.unload_ollama,
+                    signal_monitors=base.signal_monitors,
+                    which=base.which,
+                    now_iso=base.now_iso,
+                    detect_profile=base.detect_profile,
+                )
+                barrier.wait()
+                enter_results.append(enter_game_mode(state_path=st_path, ops=ops))
+
+            t1 = threading.Thread(target=_worker)
+            t2 = threading.Thread(target=_worker)
+            t1.start()
+            t2.start()
+            t1.join()
+            t2.join()
+
+            self.assertEqual(len(enter_results), 2)
+            already_flags = sorted(bool(r["already_active"]) for r in enter_results)
+            self.assertEqual(already_flags, [False, True])
+            saved = read_state_file(st_path)
+            assert saved is not None
+            self.assertEqual(saved["previous"]["power_profile"], "balanced")
+
+    def test_corrupt_wrong_type_state_files_runtime_perms_base_exception_rollback_and_exit_failure(self) -> None:
+        from unittest import mock
+        from host.game_mode import _format_human_status, main, recover_game_mode
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Runtime dir with group/world write bits (`0o720` / `0o777`) MUST be rejected
+            gw_stat = os.stat_result((stat.S_IFDIR | 0o720, 1, 1, 1, 1000, 1000, 0, 0, 0, 0))
+            with mock.patch("os.getuid", return_value=1000, create=True), mock.patch(
+                "os.lstat", return_value=gw_stat
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    state_file_path(environ={"XDG_RUNTIME_DIR": str(Path(tmp).resolve())})
+                self.assertIn("group/world write", str(ctx.exception))
+
+            st_path = Path(tmp) / "juno-game-mode.json"
+            ops = FakeOpsHarness(profile="full_victus").build()
+
+            # 2. Truncated/corrupt JSON is distinguished from clean inactive and cleaned by `recover` / `off`
+            st_path.write_text("{corrupt-json", encoding="utf-8")
+            st_corrupt = get_game_mode_status(state_path=st_path, ops=ops)
+            self.assertFalse(st_corrupt["active"])
+            self.assertTrue(st_corrupt["corrupt"])
+            self.assertIn("Corrupt JSON", st_corrupt["warning"])
+            self.assertIn("Warning:", _format_human_status(st_corrupt))
+
+            rec_corrupt = recover_game_mode(state_path=st_path, ops=ops)
+            self.assertTrue(rec_corrupt["recovered"])
+            self.assertTrue(rec_corrupt["corrupt"])
+            self.assertFalse(st_path.exists())
+
+            # 3. Wrong-type fields in JSON NEVER raise TypeError in `get_game_mode_status` / `_format_human_status`
+            st_path.write_text(
+                json.dumps(
+                    {
+                        "active": True,
+                        "mode": 999,
+                        "profile": ["bad"],
+                        "previous": "not-a-dict",
+                        "inhibitor_pid": "not-an-int",
+                        "ollama_unloaded": 42,
+                        "skipped": {"wrong": True},
+                        "command": 12345,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            st_types = get_game_mode_status(state_path=st_path, ops=ops)
+            self.assertTrue(st_types["active"])
+            self.assertTrue(st_types["corrupt"])
+            rendered = _format_human_status(st_types)
+            self.assertIn("Juno Game Mode: ACTIVE", rendered)
+            self.assertIn("Warning:", rendered)
+            self.assertTrue(exit_game_mode(state_path=st_path, ops=ops)["ok"])
+            self.assertFalse(st_path.exists())
+
+            # 4. `KeyboardInterrupt` (`BaseException`) mid-`enter_game_mode` rolls back inhibitor & power
+            h_kb = FakeOpsHarness(profile="full_victus", current_power="balanced", inhibitor_pid=64646)
+            base_kb = h_kb.build()
+
+            def _ctrl_c_unload() -> list[str]:
+                raise KeyboardInterrupt("Ctrl-C during enter")
+
+            kb_ops = SystemOps(
+                send_ipc=base_kb.send_ipc,
+                get_power_profile=base_kb.get_power_profile,
+                set_power_profile=base_kb.set_power_profile,
+                start_inhibitor=base_kb.start_inhibitor,
+                stop_inhibitor=base_kb.stop_inhibitor,
+                unload_ollama=_ctrl_c_unload,
+                signal_monitors=base_kb.signal_monitors,
+                which=base_kb.which,
+                now_iso=base_kb.now_iso,
+                detect_profile=base_kb.detect_profile,
+            )
+            with self.assertRaises(KeyboardInterrupt):
+                enter_game_mode(state_path=st_path, ops=kb_ops)
+            self.assertEqual(h_kb.inhibitor_stops, [64646])
+            self.assertEqual(h_kb.power_set_calls, ["performance", "balanced"])
+            self.assertFalse(st_path.exists())
+
+            # 5. Power-profile restoration failure in `exit_game_mode` sets `ok=False`, warning, and non-zero CLI rc
+            enter_game_mode(state_path=st_path, ops=FakeOpsHarness(current_power="balanced").build())
+            fail_restore_ops = SystemOps(
+                send_ipc=lambda _c: (True, ""),
+                get_power_profile=lambda: "performance",
+                set_power_profile=lambda _p: False,
+                start_inhibitor=lambda: None,
+                stop_inhibitor=lambda _pid: True,
+                unload_ollama=lambda: [],
+                signal_monitors=lambda _p: 0,
+                which=lambda _n: None,
+                now_iso=lambda: "2026-12-30T15:00:00+08:00",
+                detect_profile=lambda: "full_victus",
+            )
+            ex_fail = exit_game_mode(state_path=st_path, ops=fail_restore_ops)
+            self.assertFalse(ex_fail["ok"])
+            self.assertTrue(any("Failed to restore previous power profile" in w for w in ex_fail["warnings"]))
+
+            with mock.patch("host.game_mode.exit_game_mode", return_value=ex_fail):
+                self.assertEqual(main(["off"]), 1)
+
+    def test_run_sighup_permission_error_and_negative_signal_exit_codes(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            st_path = Path(tmp) / "run-signals.json"
+
+            # 1. Negative subprocess signal exit code (`-9` SIGKILL -> `137`, `-15` SIGTERM -> `143`)
+            h1 = FakeOpsHarness(profile="virtualbox")
+            rc_sig9, _ = run_with_game_mode(
+                ["./game"],
+                state_path=st_path,
+                ops=h1.build(),
+                runner=lambda _a, _e: -9,
+            )
+            self.assertEqual(rc_sig9, 137)
+            self.assertFalse(st_path.exists())
+
+            # 2. `PermissionError` returns POSIX 126 and restores Game Mode cleanly
+            h2 = FakeOpsHarness(profile="full_victus", current_power="balanced")
+
+            def _perm_denied(_a: list[str], _e: dict[str, str]) -> int:
+                raise PermissionError("Permission denied")
+
+            rc_perm, _ = run_with_game_mode(
+                ["./non-exec-game"],
+                state_path=st_path,
+                ops=h2.build(),
+                runner=_perm_denied,
+            )
+            self.assertEqual(rc_perm, 126)
+            self.assertFalse(st_path.exists())
+            self.assertEqual(h2.power_set_calls, ["performance", "balanced"])
+
+            # 3. `SIGHUP` handler registration & cleanup (when SIGHUP exists or is simulated)
+            gm_src = (UI_ROOT / "host" / "game_mode.py").read_text(encoding="utf-8")
+            self.assertIn('"SIGHUP"', gm_src)
+            self.assertIn('"SIGQUIT"', gm_src)
+
+            h3 = FakeOpsHarness(profile="full_victus", current_power="balanced")
+            registered_sigs: list[int] = []
+            installed_handlers: dict[int, object] = {}
+            sig_mod = __import__("signal")
+            orig_signal_fn = sig_mod.signal
+
+            def _spy_getsignal(sig_num: int) -> object:
+                return sig_mod.SIG_DFL
+
+            def _spy_signal(sig_num: int, handler: object):
+                registered_sigs.append(int(sig_num))
+                installed_handlers[int(sig_num)] = handler
+                if int(sig_num) in (1, 3) and not hasattr(sig_mod, "SIGHUP"):
+                    return sig_mod.SIG_DFL
+                return orig_signal_fn(sig_num, handler)
+
+            def _sighup_runner(_a: list[str], _e: dict[str, str]) -> int:
+                # Simulate SIGHUP firing while the game is running (e.g. closing Terminal)
+                hup_handler = installed_handlers[1]
+                assert callable(hup_handler)
+                hup_handler(1, None)
+                return 0
+
+            with mock.patch("host.game_mode.signal.SIGHUP", 1, create=True), mock.patch(
+                "host.game_mode.signal.SIGQUIT", 3, create=True
+            ), mock.patch("host.game_mode.signal.getsignal", side_effect=_spy_getsignal), mock.patch(
+                "host.game_mode.signal.signal", side_effect=_spy_signal
+            ):
+                rc_hup, _ = run_with_game_mode(
+                    ["./game"],
+                    state_path=st_path,
+                    ops=h3.build(),
+                    runner=_sighup_runner,
+                )
+            # SIGHUP exits with 128 + 1 = 129 and restores power profile + removes state file
+            self.assertEqual(rc_hup, 129)
+            self.assertFalse(st_path.exists())
+            self.assertEqual(h3.power_set_calls, ["performance", "balanced"])
+            self.assertIn(1, registered_sigs)
+            self.assertIn(3, registered_sigs)
+
+    def test_ollama_unload_enforces_total_2_5s_deadline_and_bypasses_proxy(self) -> None:
+        from unittest import mock
+        from host.game_mode import _default_unload_ollama
+
+        fake_clock = {"t": 100.0}
+        seen_calls: list[tuple[str, float]] = []
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        class _FakeOpener:
+            def open(self, req: object, timeout: float = 1.0) -> _FakeResp:
+                url = getattr(req, "full_url", "")
+                seen_calls.append((url, float(timeout)))
+                if url.endswith("/api/ps"):
+                    fake_clock["t"] += 0.5
+                    payload = {
+                        "models": [
+                            {"name": "model-a:7b"},
+                            {"name": "model-b:13b"},
+                            {"name": "model-c:70b"},
+                        ]
+                    }
+                    return _FakeResp(json.dumps(payload).encode("utf-8"))
+                # First unload takes 2.1s -> total elapsed becomes 2.6s (> 2.5s budget), so models b & c are skipped!
+                fake_clock["t"] += 2.1
+                return _FakeResp(b"{}")
+
+        with mock.patch.dict(os.environ, {"HTTP_PROXY": "http://192.0.2.99:8080"}, clear=False):
+            unloaded = _default_unload_ollama(
+                max_budget_sec=2.5,
+                clock_fn=lambda: fake_clock["t"],
+                opener=_FakeOpener(),
+            )
+        self.assertEqual(unloaded, ["model-a:7b"])
+        # Only /api/ps + first model /api/generate were called before the 2.5s wall-clock budget expired
+        self.assertEqual(len(seen_calls), 2)
+        self.assertLessEqual(seen_calls[0][1], 0.6)
+        self.assertLessEqual(seen_calls[1][1], 2.0)
+
+        # Verify source explicitly installs ProxyHandler({}) so HTTP_PROXY cannot intercept loopback
+        gm_src = (UI_ROOT / "host" / "game_mode.py").read_text(encoding="utf-8")
+        self.assertIn("ProxyHandler({})", gm_src)
+
+    def test_shell_startup_unlock_resync_and_serialized_ui_toggle(self) -> None:
+        from host.juno_shell_ui import (
+            is_ipc_allowed_while_locked,
+            reconcile_shell_game_mode_state,
+        )
+
+        # 1. `game-mode-enter` and `game-mode-exit` are permitted while screen is locked so exiting a game
+        # under lock never leaves the shell desynced (while overlays/panel remain strictly blocked).
+        self.assertTrue(is_ipc_allowed_while_locked("game-mode-enter", True))
+        self.assertTrue(is_ipc_allowed_while_locked("game-mode-exit", True))
+        self.assertFalse(is_ipc_allowed_while_locked("toggle-panel", True))
+
+        # 2. `reconcile_shell_game_mode_state` syncs shell dock/FX/DND state on startup and unlock
+        applied_states: list[bool] = []
+        self.assertTrue(
+            reconcile_shell_game_mode_state(
+                lambda active: applied_states.append(active),
+                active_check_fn=lambda: True,
+            )
+        )
+        self.assertFalse(
+            reconcile_shell_game_mode_state(
+                lambda active: applied_states.append(active),
+                active_check_fn=lambda: False,
+            )
+        )
+        self.assertEqual(applied_states, [True, False])
+
+        # 3. Verify Control Panel serializes Game Mode toggles without optimistic state inversion
+        cp = (WEB_DIR / "control-panel.html").read_text(encoding="utf-8")
+        self.assertIn("function requestGameModeToggle(targetVal)", cp)
+        self.assertIn("if (ui.gameModeBusy) return;", cp)
+        self.assertIn("payload.gameModeBusy", cp)
+        self.assertNotIn("ui.gameMode = !ui.gameMode;", cp)
+
+    def test_game_mode_dock_hover_reveal_toggle_cli_and_niri_super_shift_g(self) -> None:
+        from host.game_mode import toggle_game_mode
+        from host.juno_shell_ui import _apply_dock_game_mode_geometry, is_ipc_allowed_while_locked
+
+        # 1. `toggle_game_mode` atomically flips manual Game Mode ON then OFF
+        with tempfile.TemporaryDirectory() as tmp:
+            st_path = Path(tmp) / "toggle.json"
+            h = FakeOpsHarness(profile="full_victus", current_power="balanced")
+            ops = h.build()
+
+            r1 = toggle_game_mode(state_path=st_path, ops=ops)
+            self.assertTrue(r1["ok"])
+            self.assertTrue(r1["active"])
+            self.assertTrue(is_game_mode_active(st_path))
+
+            r2 = toggle_game_mode(state_path=st_path, ops=ops)
+            self.assertTrue(r2["ok"])
+            self.assertFalse(r2["active"])
+            self.assertFalse(is_game_mode_active(st_path))
+
+        # 2. `_apply_dock_game_mode_geometry` sets `exclusive_zone=0` + compact `88x12` hover strip when
+        # collapsed in Game Mode, expands to `1140x64` (`exclusive_zone=0`) when hovered, and restores
+        # `exclusive_zone=72` when exiting Game Mode.
+        class _FakeDockWin:
+            def __init__(self) -> None:
+                self.default_size = (0, 0)
+                self.size_req = (0, 0)
+
+            def set_default_size(self, w: int, h: int) -> None:
+                self.default_size = (w, h)
+
+            def set_size_request(self, w: int, h: int) -> None:
+                self.size_req = (w, h)
+
+        class _FakeLS:
+            class Edge:
+                TOP = "top"
+                BOTTOM = "bottom"
+                LEFT = "left"
+                RIGHT = "right"
+
+            def __init__(self) -> None:
+                self.exclusive_zone: int | None = None
+                self.margins: dict[str, int] = {}
+
+            def is_supported(self) -> bool:
+                return True
+
+            def set_anchor(self, _w: object, _e: str, _v: bool) -> None:
+                pass
+
+            def set_margin(self, _w: object, edge: str, val: int) -> None:
+                self.margins[edge] = val
+
+            def set_exclusive_zone(self, _w: object, zone: int) -> None:
+                self.exclusive_zone = zone
+
+        dwin = _FakeDockWin()
+        ls = _FakeLS()
+        _apply_dock_game_mode_geometry(dwin, ls, "bottom", game_mode=True, revealed=False)
+        self.assertEqual(ls.exclusive_zone, 0)
+        self.assertEqual(dwin.default_size, (88, 12))
+        self.assertEqual(ls.margins["bottom"], 0)
+
+        _apply_dock_game_mode_geometry(dwin, ls, "bottom", game_mode=True, revealed=True)
+        self.assertEqual(ls.exclusive_zone, 0)
+        self.assertEqual(dwin.default_size, (1140, 64))
+        self.assertEqual(ls.margins["bottom"], 8)
+
+        _apply_dock_game_mode_geometry(dwin, ls, "bottom", game_mode=False, revealed=False)
+        self.assertEqual(ls.exclusive_zone, 72)
+        self.assertEqual(dwin.default_size, (1140, 64))
+
+        # 3. `Super` (`toggle-panel`) IPC stays allowed when unlocked (including during Game Mode)
+        self.assertTrue(is_ipc_allowed_while_locked("toggle-panel", False))
+
+        # 4. Verify `dock.html` (`36px` x `4px` hover handle + `Game Mode · Exit`) & `config.kdl` (`Super+Shift+G`)
+        dock_html = (WEB_DIR / "dock.html").read_text(encoding="utf-8")
+        self.assertIn('id="dockGameHandle"', dock_html)
+        self.assertIn("width: 36px;", dock_html)
+        self.assertIn("height: 4px;", dock_html)
+        self.assertIn("Game Mode · Exit", dock_html)
+        self.assertIn("setDockGameReveal", dock_html)
+        self.assertIn("ev.key === 'Escape' && dockGameMode && dockGameRevealed", dock_html)
+        self.assertIn("setDockRevealedInGameMode(false)", dock_html)
+
+        niri_kdl = (UI_ROOT.parent / "os-base" / "niri" / "config.kdl").read_text(encoding="utf-8")
+        self.assertIn('Super+Shift+G { spawn "juno-game-mode" "toggle"; }', niri_kdl)
+
+
 if __name__ == "__main__":
     unittest.main()

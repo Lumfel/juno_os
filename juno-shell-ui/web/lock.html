@@ -151,6 +151,7 @@
       background: rgba(235, 243, 252, 0.56);
     }
     body.vm-soft .pw-form,
+    body.vm-soft .pw-power-confirm,
     body.vm-soft .unlocked-banner {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
@@ -165,7 +166,7 @@
     }
 
     .pw-emblem {
-      width: 54px; height: 54px; border-radius: 50%;
+      width: 72px; height: 72px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       background: rgba(15, 19, 44, 0.46);
       border: 0.8px solid var(--border);
@@ -287,6 +288,126 @@
       min-height: 15px;
     }
 
+    /* Bottom-right minimal monochrome power controls (0.8px hairline Liquid Glass, no bulky pills) */
+    .pw-power-dock {
+      position: fixed; right: 24px; bottom: 22px; z-index: 8;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .pw-power-icons {
+      display: flex; align-items: center; gap: 4px;
+    }
+    .pw-power-icons[hidden] {
+      display: none;
+    }
+    .pw-power-btn {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: rgba(238, 241, 255, 0.74);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.16s ease-out, border-color 0.16s ease-out, color 0.16s ease-out;
+    }
+    .pw-power-btn:hover,
+    .pw-power-btn:focus-visible {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: var(--text);
+    }
+    #passwordScreen.light-theme .pw-power-btn {
+      color: rgba(16, 32, 51, 0.74);
+    }
+    #passwordScreen.light-theme .pw-power-btn:hover,
+    #passwordScreen.light-theme .pw-power-btn:focus-visible {
+      background: rgba(248, 251, 255, 0.76);
+      border-color: rgba(16, 32, 51, 0.20);
+      color: #102033;
+    }
+
+    .pw-power-confirm {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 7px 5px 12px;
+      border-radius: 12px;
+      background: rgba(11, 13, 24, 0.84);
+      border: 0.8px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      color: var(--text);
+      font-size: 12px;
+      letter-spacing: 0.02em;
+      animation: pwConfirmIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .pw-power-confirm[hidden] {
+      display: none;
+    }
+    #passwordScreen.light-theme .pw-power-confirm {
+      background: rgba(248, 251, 255, 0.90);
+      border-color: rgba(16, 32, 51, 0.18);
+      color: #102033;
+    }
+    @keyframes pwConfirmIn {
+      0% { opacity: 0; transform: translateY(4px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .pw-power-prompt {
+      font-weight: 400;
+      padding-right: 2px;
+      white-space: nowrap;
+    }
+    .pw-confirm-btn {
+      height: 26px; padding: 0 10px;
+      border-radius: 8px;
+      border: 0.8px solid rgba(255, 255, 255, 0.16);
+      background: transparent;
+      color: rgba(226, 232, 255, 0.84);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 0.14s ease-out, border-color 0.14s ease-out, color 0.14s ease-out, filter 0.14s ease-out;
+    }
+    .pw-confirm-btn:hover,
+    .pw-confirm-btn:focus-visible {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: var(--text);
+    }
+    #passwordScreen.light-theme .pw-confirm-btn {
+      border-color: rgba(16, 32, 51, 0.18);
+      color: rgba(16, 32, 51, 0.78);
+    }
+    #passwordScreen.light-theme .pw-confirm-btn:hover,
+    #passwordScreen.light-theme .pw-confirm-btn:focus-visible {
+      background: rgba(16, 32, 51, 0.07);
+      border-color: rgba(16, 32, 51, 0.28);
+      color: #102033;
+    }
+    .pw-confirm-btn.is-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--brand-ink, #ffffff);
+    }
+    #passwordScreen.light-theme .pw-confirm-btn.is-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--brand-ink, #ffffff);
+    }
+    .pw-confirm-btn.is-primary:hover,
+    .pw-confirm-btn.is-primary:focus-visible {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--brand-ink, #ffffff);
+      filter: brightness(1.1);
+    }
+    .pw-confirm-btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
     .unlocked-banner {
       position: fixed; top: 50%; left: 50%; z-index: 7;
       transform: translate(-50%, -50%) translateY(12px);
@@ -336,25 +457,48 @@
     <div class="pw-clock">
       <div class="pw-weekday" id="pwWeekday">MONDAY</div>
       <div class="pw-time" id="pwTime">16:51</div>
-      <div class="pw-owner" id="pwOwnerLabel">Owner</div>
+      <div class="pw-owner" id="pwOwnerLabel" hidden></div>
     </div>
     <form class="pw-form" id="pwForm">
       <div class="pw-wave-sweep" aria-hidden="true"></div>
       <div class="pw-input-wrap">
-        <input type="password" class="pw-input" id="pwInput" placeholder="Enter passphrase to unlock" autocomplete="off" />
+        <input type="password" class="pw-input" id="pwInput" placeholder="Password" autocomplete="off" />
         <div class="pw-dots" id="pwDots" aria-hidden="true"></div>
       </div>
       <button type="submit" class="pw-submit" aria-label="Unlock">→</button>
     </form>
     <div class="pw-hint" id="pwHint"></div>
+
+    <!-- Bottom-right minimal 1.25px monochrome Restart & Power Off controls with inline 2-step confirmation -->
+    <div class="pw-power-dock" id="pwPowerDock">
+      <div class="pw-power-icons" id="pwPowerIcons">
+        <button type="button" class="pw-power-btn" id="btnLockRestart" title="Restart" aria-label="Restart">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+        <button type="button" class="pw-power-btn" id="btnLockPoweroff" title="Power Off" aria-label="Power Off">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v10" />
+            <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+          </svg>
+        </button>
+      </div>
+      <div class="pw-power-confirm" id="pwPowerConfirm" role="alertdialog" aria-live="polite" hidden>
+        <span class="pw-power-prompt" id="pwPowerPrompt">Restart now?</span>
+        <button type="button" class="pw-confirm-btn" id="btnPowerCancel">Cancel</button>
+        <button type="button" class="pw-confirm-btn is-primary" id="btnPowerConfirm">Restart</button>
+      </div>
+    </div>
   </section>
 
-  <div class="unlocked-banner" id="unlockedBanner">Unlocked · Welcome to Juno OS</div>
+  <div class="unlocked-banner" id="unlockedBanner">Welcome</div>
 
   <script src="shared/themes.js"></script>
   <script>
     document.getElementById('junoLogoSlot').innerHTML = window.junoClamPearlSvg(96);
-    document.getElementById('pwEmblemSlot').innerHTML = window.junoClamPearlSvg(30);
+    document.getElementById('pwEmblemSlot').innerHTML = window.junoClamPearlSvg(48);
 
     const BOOT_THEMES = [
       { id: 'cool',    name: 'Cool Ambient', a: '#0b0d28', b: '#131845', c: '#212969', accent: '#5a5fd6', glow: '#8e9aff', light: false },
@@ -399,7 +543,7 @@
       tension: 'snappy',
       waveMode: 'liquid',
       landingThemeId: 'sill',
-      ownerName: 'Owner',
+      ownerName: '',
       timeFormat: '24h',
       isCompact: false,
       isVirtualBox: false,
@@ -408,7 +552,9 @@
       pwFocusedOnce: false,
       startPerfTs: null,
       watchdogTimer: null,
-      previewClosed: false
+      previewClosed: false,
+      pendingPowerAction: null, // 'reboot' | 'poweroff' | null
+      powerExecuting: false
     };
 
     function postLock(payload) {
@@ -438,6 +584,62 @@
     const pwDots = document.getElementById('pwDots');
     const pwHint = document.getElementById('pwHint');
     const unlockedBanner = document.getElementById('unlockedBanner');
+    const pwPowerDock = document.getElementById('pwPowerDock');
+    const pwPowerIcons = document.getElementById('pwPowerIcons');
+    const pwPowerConfirm = document.getElementById('pwPowerConfirm');
+    const pwPowerPrompt = document.getElementById('pwPowerPrompt');
+    const btnLockRestart = document.getElementById('btnLockRestart');
+    const btnLockPoweroff = document.getElementById('btnLockPoweroff');
+    const btnPowerCancel = document.getElementById('btnPowerCancel');
+    const btnPowerConfirm = document.getElementById('btnPowerConfirm');
+
+    function openPowerConfirm(action) {
+      if (state.unlocked || state.powerExecuting || state.mode === 'preview') return;
+      if (action !== 'reboot' && action !== 'poweroff') return;
+      state.pendingPowerAction = action;
+      pwPowerPrompt.textContent = action === 'reboot' ? 'Restart now?' : 'Power off now?';
+      btnPowerConfirm.textContent = action === 'reboot' ? 'Restart' : 'Power Off';
+      btnPowerCancel.disabled = false;
+      btnPowerConfirm.disabled = false;
+      pwPowerIcons.hidden = true;
+      pwPowerConfirm.hidden = false;
+      btnPowerCancel.focus();
+    }
+
+    function cancelPowerConfirm() {
+      if (state.powerExecuting) return;
+      state.pendingPowerAction = null;
+      pwPowerConfirm.hidden = true;
+      pwPowerIcons.hidden = false;
+    }
+
+    function confirmPowerAction() {
+      const action = state.pendingPowerAction;
+      if (!action || state.unlocked || state.powerExecuting || state.mode === 'preview') return;
+      state.powerExecuting = true;
+      btnPowerCancel.disabled = true;
+      btnPowerConfirm.disabled = true;
+      pwPowerPrompt.textContent = action === 'reboot' ? 'Restarting…' : 'Powering off…';
+      pwHint.textContent = '';
+      // Directly execute allowlisted systemctl action on host without unlocking session
+      postLock({ action: 'powerAction', powerAction: action });
+    }
+
+    btnLockRestart.addEventListener('click', () => openPowerConfirm('reboot'));
+    btnLockPoweroff.addEventListener('click', () => openPowerConfirm('poweroff'));
+    btnPowerCancel.addEventListener('click', () => {
+      cancelPowerConfirm();
+      if (!state.unlocked && !state.verifying) pwInput.focus();
+    });
+    btnPowerConfirm.addEventListener('click', () => confirmPowerAction());
+
+    window.__junoPowerResult = function (ok, message) {
+      if (ok) return;
+      state.powerExecuting = false;
+      cancelPowerConfirm();
+      pwHint.textContent = message || 'Power action unavailable';
+      if (!state.unlocked && !state.verifying) pwInput.focus();
+    };
 
     function updateClock() {
       const now = new Date();
@@ -700,7 +902,10 @@
       renderTypingSequence(t, finalTheme);
 
       const finalBrandInk = (window.JUNO_THEMES && window.JUNO_THEMES[finalTheme.id] && window.JUNO_THEMES[finalTheme.id].brandInk) || '#ffffff';
-      pwOwnerLabel.textContent = (state.ownerName || 'Owner').trim() || 'Owner';
+      const ownerClean = (state.ownerName || '').trim();
+      const hasOwner = Boolean(ownerClean && ownerClean.toLowerCase() !== 'owner');
+      pwOwnerLabel.textContent = hasOwner ? ownerClean : '';
+      pwOwnerLabel.hidden = !hasOwner;
       passwordScreen.classList.toggle('light-theme', finalTheme.light);
       unlockedBanner.classList.toggle('light-theme', finalTheme.light);
       document.documentElement.style.setProperty('color-scheme', finalTheme.light ? 'light' : 'dark');
@@ -783,7 +988,7 @@
         pwForm.classList.remove('error-shake');
         void pwForm.offsetWidth;
         pwForm.classList.add('error-shake');
-        pwHint.textContent = 'Enter a passphrase to unlock';
+        pwHint.textContent = '';
         setTimeout(() => pwForm.classList.remove('error-shake'), 420);
         return;
       }
@@ -802,8 +1007,9 @@
         state.unlocked = true;
         renderPwDots('');
         passwordScreen.classList.add('unlocked');
-        const name = (state.ownerName || 'Owner').trim() || 'Owner';
-        unlockedBanner.textContent = `Unlocked · Welcome, ${name}`;
+        const name = (state.ownerName || '').trim();
+        const hasName = Boolean(name && name.toLowerCase() !== 'owner');
+        unlockedBanner.textContent = hasName ? `Welcome, ${name}` : 'Welcome';
         unlockedBanner.classList.add('show');
         setTimeout(() => postLock({ action: 'unlockComplete' }), 480);
       } else {
@@ -823,7 +1029,7 @@
     window.__junoLockInit = function (cfg) {
       if (!cfg) return;
       state.mode = cfg.mode || 'boot';
-      state.ownerName = cfg.ownerName || cfg.username || 'Owner';
+      state.ownerName = (cfg.ownerName || '').trim();
       state.landingThemeId = cfg.finalTheme || 'sill';
       state.tension = cfg.tension || 'snappy';
       state.waveMode = cfg.waveMode || 'liquid';
@@ -853,14 +1059,32 @@
     };
 
     passwordScreen.addEventListener('mousedown', (e) => {
+      if (e.target.closest('#pwPowerDock')) {
+        return;
+      }
+      if (state.pendingPowerAction && !state.powerExecuting) {
+        cancelPowerConfirm();
+      }
       if (e.target !== pwInput && !e.target.closest('button') && !state.unlocked) {
         setTimeout(() => pwInput.focus(), 0);
       }
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.mode === 'preview') {
-        postLock({ action: 'previewComplete' });
+      if (e.key === 'Escape') {
+        if (state.pendingPowerAction) {
+          e.preventDefault();
+          cancelPowerConfirm();
+          if (!state.unlocked && !state.verifying) pwInput.focus();
+          return;
+        }
+        if (state.mode === 'preview') {
+          postLock({ action: 'previewComplete' });
+          return;
+        }
+        return;
+      }
+      if (state.pendingPowerAction) {
         return;
       }
       if (
@@ -881,7 +1105,7 @@
     // Notify host WebKit controller that lock.html is ready
     if (!postLock({ action: 'ready' })) {
       // Standalone browser preview fallback
-      window.__junoLockInit({ mode: 'boot', ownerName: 'Owner', finalTheme: 'sill' });
+      window.__junoLockInit({ mode: 'boot', ownerName: '', finalTheme: 'sill' });
     }
   </script>
 </body>

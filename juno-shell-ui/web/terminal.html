@@ -265,13 +265,12 @@
     <section id="guideDrawer" class="guide-drawer" aria-label="Juno Command Guide">
       <div class="guide-search-row">
         <i data-icon="search" data-size="13"></i>
-        <input id="guideSearch" class="guide-search-input" type="text" placeholder="Auto-search commands (jn /dev git, jn /apg, jn /devifer, free -h...)" autocomplete="off" />
-        <span class="guide-hint">Tab / Enter · Esc</span>
+        <input id="guideSearch" class="guide-search-input" type="text" placeholder="Search commands" autocomplete="off" />
       </div>
       <div id="guideList" class="guide-list"></div>
     </section>
 
-    <button type="button" id="btnGuide" title="Command Guide (Ctrl+/)">? Guide</button>
+    <button type="button" id="btnGuide" title="Command Guide (Ctrl+/)">Guide</button>
   </main>
 
   <script src="shared/themes.js"></script>
@@ -401,7 +400,7 @@
         const empty = document.createElement('div');
         empty.className = 'guide-desc';
         empty.style.padding = '6px 9px';
-        empty.textContent = 'No matching commands in ~/.config/juno/commands.toml';
+        empty.textContent = 'No matching commands';
         guideList.appendChild(empty);
         return;
       }

@@ -102,12 +102,27 @@
     }
 
     .mond-clock {
+      --clock-ink: var(--text);
+      --clock-muted: var(--muted);
+      --clock-shadow: none;
       text-align: center;
       pointer-events: none;
       max-width: 92vw;
-      transition: opacity 0.25s ease;
+      transition: opacity 0.25s ease, color 0.22s ease, text-shadow 0.22s ease;
+      text-shadow: var(--clock-shadow);
     }
-    .mond-clock.hidden { opacity: 0; }
+    .mond-clock.hidden,
+    .mond-clock.overlay-dim { opacity: 0; }
+    .mond-clock.clock-ink-dark {
+      --clock-ink: #102033;
+      --clock-muted: rgba(16, 32, 51, 0.78);
+      --clock-shadow: 0 1px 12px rgba(255, 255, 255, 0.55);
+    }
+    .mond-clock.clock-ink-light {
+      --clock-ink: #f5f8ff;
+      --clock-muted: rgba(245, 248, 255, 0.78);
+      --clock-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+    }
 
     .mond-weekday {
       font-size: clamp(24px, 3.6vw, 48px);
@@ -115,8 +130,8 @@
       letter-spacing: 0.40em;
       text-indent: 0.40em;
       text-transform: uppercase;
-      color: var(--text);
-      opacity: 0.88;
+      color: var(--clock-ink);
+      opacity: 0.92;
       margin-bottom: 10px;
     }
 
@@ -126,7 +141,7 @@
       letter-spacing: 0.34em;
       text-indent: 0.34em;
       text-transform: uppercase;
-      color: var(--muted);
+      color: var(--clock-muted);
       margin-bottom: 14px;
     }
 
@@ -135,8 +150,8 @@
       font-weight: 300;
       letter-spacing: 0.28em;
       text-indent: 0.28em;
-      color: var(--text);
-      opacity: 0.80;
+      color: var(--clock-ink);
+      opacity: 0.88;
     }
 
     /* Right-Click Desktop Context Menu (Zero Settings item per rules.md) */
@@ -288,18 +303,28 @@
       mode: 'dynamic',
       dynamicStyle: 'theme',
       fit: 'fill',
-      fitCss: { backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center center' },
+      fitCss: { backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center center', objectFit: 'cover' },
       solidColor: '#181b4a',
+      videoUrl: '',
       activeImageUrl: ''
     };
 
     function effectiveDynamicMode() {
       if (bgState.mode === 'solid') return 'solid';
+      if (bgState.mode === 'video' && (bgState.videoUrl || shellState.videoUrl)) return 'video';
       if ((bgState.mode === 'picture' || bgState.mode === 'slideshow') && bgState.activeImageUrl) {
         return bgState.mode;
       }
       if (bgState.mode === 'dynamic' && bgState.dynamicStyle === 'cycle_24h') return 'cycle_24h';
       return shellState.wallpaperMode || 'theme';
+    }
+
+    function applyClockAutoContrast(clockLum) {
+      const clockEl = document.getElementById('mondClock');
+      if (!clockEl) return;
+      const bright = Number(clockLum) > 0.58;
+      clockEl.classList.toggle('clock-ink-dark', bright);
+      clockEl.classList.toggle('clock-ink-light', !bright);
     }
 
     function hexLum(rawHex) {
@@ -324,6 +349,7 @@
     let desktopPaused = false;
     let fxRafId = 0;
     let loadedPhotoImg = null;
+    let loadedVideoEl = null;
     let lastCycleSample = null;
     let lastCyclePaletteKey = '';
     let lastSnapshotTs = 0;
@@ -611,6 +637,7 @@
       let bgA = '#c2d3e6', bgB = '#d9e5f2', bgC = '#eef4fa';
 
       let drewPhoto = false;
+      let activeImageSrc = '';
       if (effMode === 'solid') {
         const col = bgState.solidColor || '#181b4a';
         bgA = col; bgB = col; bgC = col;
@@ -618,11 +645,36 @@
         optCtx.fillRect(0, 0, bw, bh);
         const lum = hexLum(col);
         const glow = optCtx.createRadialGradient(bw * 0.28, bh * 0.22, 4, bw * 0.28, bh * 0.22, bw * 0.65);
-        glow.addColorStop(0, lum > 0.56 ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.20)');
+        glow.addColorStop(0, lum > 0.58 ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.20)');
         glow.addColorStop(1, 'rgba(0,0,0,0)');
         optCtx.fillStyle = glow;
         optCtx.fillRect(0, 0, bw, bh);
+      } else if (effMode === 'video' && loadedVideoEl && loadedVideoEl.readyState >= 2 && loadedVideoEl.videoWidth > 0) {
+        try {
+          const vw = loadedVideoEl.videoWidth;
+          const vh = loadedVideoEl.videoHeight;
+          const fit = bgState.fit || 'fill';
+          optCtx.fillStyle = (window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill).a;
+          optCtx.fillRect(0, 0, bw, bh);
+          if (fit === 'stretch') {
+            optCtx.drawImage(loadedVideoEl, 0, 0, bw, bh);
+          } else if (fit === 'fit') {
+            const sc = Math.min(bw / vw, bh / vh);
+            const dw = vw * sc, dh = vh * sc;
+            optCtx.drawImage(loadedVideoEl, (bw - dw) * 0.5, (bh - dh) * 0.5, dw, dh);
+          } else {
+            const sc = Math.max(bw / vw, bh / vh);
+            const dw = vw * sc, dh = vh * sc;
+            optCtx.drawImage(loadedVideoEl, (bw - dw) * 0.5, (bh - dh) * 0.5, dw, dh);
+          }
+          drewPhoto = true;
+        } catch (_) {
+          drewPhoto = false;
+        }
       } else if ((effMode === 'picture' || effMode === 'slideshow' || effMode === 'photo') && loadedPhotoImg && loadedPhotoImg.naturalWidth > 0) {
+        activeImageSrc = (effMode === 'picture' || effMode === 'slideshow')
+          ? (bgState.activeImageUrl || '')
+          : (shellState.photoUrl || '');
         try {
           const sw = loadedPhotoImg.naturalWidth;
           const sh = loadedPhotoImg.naturalHeight;
@@ -631,6 +683,14 @@
           optCtx.fillRect(0, 0, bw, bh);
           if (fit === 'stretch') {
             optCtx.drawImage(loadedPhotoImg, 0, 0, bw, bh);
+          } else if (fit === 'tile') {
+            const pat = optCtx.createPattern(loadedPhotoImg, 'repeat');
+            if (pat) {
+              optCtx.fillStyle = pat;
+              optCtx.fillRect(0, 0, bw, bh);
+            } else {
+              optCtx.drawImage(loadedPhotoImg, 0, 0, bw, bh);
+            }
           } else if (fit === 'fit') {
             const sc = Math.min(bw / sw, bh / sh);
             const dw = sw * sc, dh = sh * sc;
@@ -691,7 +751,16 @@
         }
       }
 
-      let light = { lightX: 0.28, lightY: 0.20, lightRgb: [255, 248, 232], avgLum: 0.84, isLight: true };
+      let light = {
+        lightX: 0.28,
+        lightY: 0.20,
+        lightRgb: [255, 248, 232],
+        avgLum: 0.84,
+        clockLum: 0.84,
+        panelLum: 0.84,
+        dockLum: 0.84,
+        isLight: true
+      };
       let dataUrl = '';
       try {
         const imgData = optCtx.getImageData(0, 0, bw, bh);
@@ -701,15 +770,27 @@
         dataUrl = optCanvas.toDataURL('image/jpeg', 0.72);
       } catch (_) {}
 
+      // Apply center-band luminance (> 0.58 dark ink #102033 + pale halo; <= 0.58 light ink #f5f8ff + dark shadow)
+      applyClockAutoContrast(light.clockLum != null ? light.clockLum : light.avgLum);
+      if ((drewPhoto || effMode === 'solid') && window.junoApplyWallpaperContrast) {
+        window.junoApplyWallpaperContrast(light.avgLum, shellState.theme);
+      }
+
       window.junoPostShell({
         action: 'opticalSnapshot',
         payload: {
-          source: drewPhoto ? (effMode === 'slideshow' ? 'slideshow' : 'photo') : source,
+          source: drewPhoto ? (effMode === 'slideshow' ? 'slideshow' : (effMode === 'video' ? 'video' : 'photo')) : source,
           bgA, bgB, bgC,
+          fit: bgState.fit || 'fill',
+          solidColor: effMode === 'solid' ? (bgState.solidColor || '#181b4a') : '',
+          imageUrl: drewPhoto ? activeImageSrc : '',
           lightX: light.lightX,
           lightY: light.lightY,
           lightRgb: light.lightRgb,
           avgLum: light.avgLum,
+          clockLum: light.clockLum != null ? light.clockLum : light.avgLum,
+          panelLum: light.panelLum != null ? light.panelLum : light.avgLum,
+          dockLum: light.dockLum != null ? light.dockLum : light.avgLum,
           isLight: light.isLight,
           dataUrl
         }
@@ -773,6 +854,12 @@
 
     window.__junoSetDesktopPaused = function (paused) {
       desktopPaused = Boolean(paused);
+      if (loadedVideoEl) {
+        try {
+          if (desktopPaused) loadedVideoEl.pause();
+          else loadedVideoEl.play().catch(() => {});
+        } catch (_) {}
+      }
       ensureDesktopLoop();
     };
 
@@ -956,10 +1043,12 @@
       box.innerHTML = '';
       box.classList.remove('active');
       loadedPhotoImg = null;
+      loadedVideoEl = null;
       const eff = effectiveDynamicMode();
       const imageUrl = (eff === 'picture' || eff === 'slideshow')
         ? (bgState.activeImageUrl || '')
         : (eff === 'photo' ? (shellState.photoUrl || '') : '');
+      const videoUrl = eff === 'video' ? (bgState.videoUrl || shellState.videoUrl || '') : '';
 
       if (imageUrl) {
         const fitCss = bgState.fitCss || {
@@ -969,6 +1058,7 @@
         };
         const layer = document.createElement('div');
         layer.className = 'media-bg-fit';
+        layer.style.backgroundColor = 'var(--bg-a)';
         layer.style.backgroundImage = `url("${imageUrl.replace(/"/g, '\\"')}")`;
         layer.style.backgroundSize = fitCss.backgroundSize || 'cover';
         layer.style.backgroundRepeat = fitCss.backgroundRepeat || 'no-repeat';
@@ -977,19 +1067,37 @@
         box.classList.add('active');
 
         const probeImg = new Image();
+        if (imageUrl.startsWith('juno-media:')) {
+          probeImg.crossOrigin = 'anonymous';
+        }
         probeImg.onload = () => {
           loadedPhotoImg = probeImg;
           emitOpticalSnapshot(true);
         };
+        probeImg.onerror = () => {
+          loadedPhotoImg = null;
+          emitOpticalSnapshot(true);
+        };
         probeImg.src = imageUrl;
-      } else if (eff === 'video' && !shellState.isCompact && shellState.videoUrl) {
+      } else if (videoUrl) {
+        const fitCss = bgState.fitCss || { objectFit: 'cover' };
         const vid = document.createElement('video');
-        vid.src = shellState.videoUrl;
-        vid.autoplay = true;
+        if (videoUrl.startsWith('juno-media:')) {
+          vid.crossOrigin = 'anonymous';
+        }
+        vid.src = videoUrl;
+        vid.autoplay = !desktopPaused;
         vid.loop = true;
         vid.muted = true;
         vid.playsInline = true;
+        vid.style.objectFit = fitCss.objectFit || 'cover';
+        vid.style.backgroundColor = 'var(--bg-a)';
+        vid.addEventListener('loadeddata', () => {
+          loadedVideoEl = vid;
+          emitOpticalSnapshot(true);
+        });
         box.appendChild(vid);
+        loadedVideoEl = vid;
         box.classList.add('active');
       }
     }
@@ -1008,8 +1116,12 @@
       }
     }
 
+    let overlayClockDimmed = false;
+
     function applyDisplayUI() {
-      document.getElementById('mondClock').classList.toggle('hidden', !shellState.showDesktopClock);
+      const clockEl = document.getElementById('mondClock');
+      clockEl.classList.toggle('hidden', !shellState.showDesktopClock);
+      clockEl.classList.toggle('overlay-dim', Boolean(overlayClockDimmed));
       document.getElementById('nightLightOverlay').classList.toggle('active', Boolean(shellState.nightLight));
 
       document.body.classList.remove('dock-bottom', 'dock-top', 'dock-left', 'dock-right');
@@ -1041,6 +1153,7 @@
         dynamicStyle: bgState.dynamicStyle,
         fit: bgState.fit,
         solidColor: bgState.solidColor,
+        videoUrl: bgState.videoUrl,
         activeImageUrl: bgState.activeImageUrl
       });
       const bgChanged = bgSig !== lastBgSig;
@@ -1050,17 +1163,25 @@
       if (eff === 'solid') {
         lastCyclePaletteKey = '';
         const col = bgState.solidColor || '#181b4a';
-        const isLight = hexLum(col) > 0.56;
-        window.junoApplyTheme(isLight ? 'sill' : (window.JUNO_THEMES[shellState.theme] && !window.JUNO_THEMES[shellState.theme].light ? shellState.theme : 'cool'));
+        const lum = hexLum(col);
+        if (window.junoApplyWallpaperContrast) {
+          window.junoApplyWallpaperContrast(lum, shellState.theme);
+        }
+        applyClockAutoContrast(lum);
         if (wallpaperEl) wallpaperEl.style.background = col;
       } else if (eff === 'cycle_24h') {
         const cyc = window.junoSample24hCycle();
         lastCycleSample = cyc;
         apply24hWallpaperGradient(cyc, true);
+        applyClockAutoContrast(cyc.avgLum);
       } else {
         lastCyclePaletteKey = '';
         if (wallpaperEl) wallpaperEl.style.background = '';
         window.junoApplyTheme(shellState.theme);
+        const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+        if (!(eff === 'picture' || eff === 'slideshow' || eff === 'photo' || eff === 'video')) {
+          applyClockAutoContrast(t.light ? 0.85 : 0.17);
+        }
       }
 
       if (bgChanged || wpModeChanged || photoChanged || !hasSentInitialSnapshot) {
@@ -1083,6 +1204,11 @@
           emitOpticalSnapshot(true);
         }
       }
+    };
+
+    window.__junoSetClockOverlayDim = function (dimmed) {
+      overlayClockDimmed = Boolean(dimmed);
+      applyDisplayUI();
     };
 
     window.__junoSetBrightness = function (pct) {

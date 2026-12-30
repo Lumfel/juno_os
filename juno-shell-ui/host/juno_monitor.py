@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
 
     collector = SystemMonitorCollector()
     poll_busy = {"active": False}
-    gm_pause = {"by_signal": False, "was_paused": False}
+    gm_pause = {"by_signal": False, "was_paused": False, "saw_state_active": False}
 
     if hasattr(signal, "SIGUSR1") and hasattr(signal, "SIGUSR2"):
         try:
@@ -141,7 +141,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def on_ready(ctx: dict[str, Any]) -> None:
         GLib = ctx["GLib"]
-        if should_pause_monitor_polling(gm_pause["by_signal"], is_game_mode_active()):
+        active_init = is_game_mode_active()
+        if active_init:
+            gm_pause["saw_state_active"] = True
+        if should_pause_monitor_polling(gm_pause["by_signal"], active_init):
             gm_pause["was_paused"] = True
             ctx["set_badge"]("Paused · Game Mode")
         else:
@@ -151,7 +154,14 @@ def main(argv: list[str] | None = None) -> int:
         def _tick() -> bool:
             if ctx.get("closed"):
                 return False
-            paused = should_pause_monitor_polling(gm_pause["by_signal"], is_game_mode_active())
+            active_now = is_game_mode_active()
+            if active_now:
+                gm_pause["saw_state_active"] = True
+            elif gm_pause["saw_state_active"]:
+                # State file was cleared -> auto-clear signal latch even if SIGUSR2 was not sent
+                gm_pause["saw_state_active"] = False
+                gm_pause["by_signal"] = False
+            paused = should_pause_monitor_polling(gm_pause["by_signal"], active_now)
             if paused:
                 if not gm_pause["was_paused"]:
                     gm_pause["was_paused"] = True

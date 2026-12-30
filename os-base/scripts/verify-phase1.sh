@@ -11,6 +11,7 @@ export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DRY_RUN=0
+CHECK_DEPS=0
 TARGET_USER=""
 PASS_COUNT=0
 WARN_COUNT=0
@@ -18,6 +19,7 @@ FAIL_COUNT=0
 
 log_pass() { PASS_COUNT=$((PASS_COUNT + 1)); printf '[PASS] %s\n' "$*"; }
 log_warn() { WARN_COUNT=$((WARN_COUNT + 1)); printf '[WARN] %s\n' "$*"; }
+log_skip() { printf '[SKIP] %s\n' "$*"; }
 log_fail() { FAIL_COUNT=$((FAIL_COUNT + 1)); printf '[FAIL] %s\n' "$*"; }
 log_dry()  { printf '[DRY-RUN] Would check: %s\n' "$*"; }
 log_err()  { printf '[ERR] %s\n' "$*" >&2; }
@@ -28,6 +30,7 @@ Usage: verify-phase1.sh [OPTIONS]
 
 Options:
   --dry-run             List verification checks without inspecting live system state
+  --check-deps          Quick check for USB storage, MTP, and Bluetooth OBEX tools (udisksctl, bluetoothctl, obexd)
   --target-user <user>  User account whose home/config paths will be checked
   --help                Show this help message
 EOF
@@ -37,6 +40,10 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)
             DRY_RUN=1
+            shift
+            ;;
+        --check-deps)
+            CHECK_DEPS=1
             shift
             ;;
         --target-user)
@@ -87,9 +94,116 @@ resolve_user_home() {
 TARGET_USER="$(resolve_target_user)"
 TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
 
+is_virtualbox_env() {
+    if [[ -f /etc/juno/hardware-profile.toml ]] && grep -q 'profile = "virtualbox"' /etc/juno/hardware-profile.toml 2>/dev/null; then
+        return 0
+    fi
+    if [[ -r /sys/class/dmi/id/product_name ]] && grep -qi 'VirtualBox' /sys/class/dmi/id/product_name 2>/dev/null; then
+        return 0
+    fi
+    if command -v systemd-detect-virt >/dev/null 2>&1 && [[ "$(systemd-detect-virt 2>/dev/null || true)" == "oracle" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+has_bluetooth_adapter() {
+    compgen -G "/sys/class/bluetooth/hci*" >/dev/null 2>&1
+}
+
+find_obexd_bin() {
+    local cand
+    for cand in \
+        "$(command -v obexd 2>/dev/null || true)" \
+        /usr/libexec/bluetooth/obexd \
+        /usr/lib/bluetooth/obexd; do
+        if [[ -n "$cand" && -x "$cand" ]]; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+check_transfer_deps() {
+    printf '=== Juno OS USB Storage, MTP & Bluetooth OBEX Dependency Check ===\n'
+
+    if command -v udisksctl >/dev/null 2>&1; then
+        log_pass "udisksctl installed ($(command -v udisksctl))"
+    else
+        log_fail "udisksctl not found (install udisks2)"
+    fi
+
+    if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+        if systemctl is-active --quiet udisks2.service 2>/dev/null; then
+            log_pass "udisks2.service active"
+        else
+            log_warn "udisks2.service not active yet (activates on-demand via D-Bus or reboot)"
+        fi
+    fi
+
+    if command -v bluetoothctl >/dev/null 2>&1; then
+        log_pass "bluetoothctl installed ($(command -v bluetoothctl))"
+    else
+        log_fail "bluetoothctl not found (install bluez)"
+    fi
+
+    local obexd_bin=""
+    if obexd_bin="$(find_obexd_bin)"; then
+        log_pass "obexd installed (${obexd_bin})"
+    else
+        log_fail "obexd not found in PATH or /usr/libexec/bluetooth/obexd (install bluez-obexd)"
+    fi
+
+    if is_virtualbox_env && ! has_bluetooth_adapter; then
+        log_skip "Bluetooth adapter / live bluetooth.service & obex.service runtime check skipped in VirtualBox (no BT controller attached)"
+    elif ! has_bluetooth_adapter; then
+        log_skip "No Bluetooth adapter detected in /sys/class/bluetooth; skipping live BT radio check"
+    else
+        if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet bluetooth.service 2>/dev/null; then
+            log_pass "bluetooth.service active with hardware adapter"
+        else
+            log_warn "bluetooth.service not active despite Bluetooth adapter present"
+        fi
+        if [[ -f /etc/systemd/user/default.target.wants/obex.service ]] || \
+           [[ -f /etc/systemd/user/bluetooth.target.wants/obex.service ]] || \
+           (command -v systemctl >/dev/null 2>&1 && systemctl --user is-enabled --quiet obex.service 2>/dev/null); then
+            log_pass "obex.service user unit enabled for Bluetooth file transfer"
+        else
+            log_warn "obex.service user unit not enabled (run: systemctl --global enable obex.service)"
+        fi
+    fi
+
+    local udev_rule="/etc/udev/rules.d/99-juno-hide-windows-drives.rules"
+    if [[ -f "$udev_rule" ]] && \
+       grep -q 'ENV{UDISKS_IGNORE}="1"' "$udev_rule" && \
+       grep -q 'ENV{ID_BUS}=="usb"' "$udev_rule"; then
+        log_pass "udev Windows SSD isolation rule restricts UDISKS_IGNORE=1 to internal non-USB disks"
+    elif [[ -f "$udev_rule" ]]; then
+        log_fail "${udev_rule} missing USB exclusion guard"
+    else
+        log_warn "${udev_rule} not installed yet (run provision-base.sh)"
+    fi
+}
+
+if [[ "$CHECK_DEPS" -eq 1 ]]; then
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "udisksctl binary & udisks2.service status"
+        log_dry "bluetoothctl binary & obexd binary (PATH / /usr/libexec/bluetooth/obexd / /usr/lib/bluetooth/obexd)"
+        log_dry "Live Bluetooth / obex.service check (gracefully skipped in VirtualBox when no BT adapter is attached)"
+        log_dry "/etc/udev/rules.d/99-juno-hide-windows-drives.rules USB exclusion guard"
+        exit 0
+    fi
+    check_transfer_deps
+    printf '\nSummary: %d PASS, %d WARN, %d FAIL\n' "$PASS_COUNT" "$WARN_COUNT" "$FAIL_COUNT"
+    [[ "$FAIL_COUNT" -gt 0 ]] && exit 1
+    exit 0
+fi
+
 if [[ "$DRY_RUN" -eq 1 ]]; then
     log_dry "niri binary, ~/.config/niri/config.kdl (Super_L, MOZ_ENABLE_WAYLAND), niri validate, active Wayland session"
-    log_dry "seatd, NetworkManager, bluetooth, ufw (active + tailscale0/41641), PipeWire/WirePlumber, xdg-desktop-portal, wlsunset"
+    log_dry "seatd, NetworkManager, bluetooth, udisks2, ufw (active + tailscale0/41641), PipeWire/WirePlumber, xdg-desktop-portal, wlsunset"
+    log_dry "USB storage, Android MTP & Bluetooth OBEX tools (udisksctl, bluetoothctl, obexd; graceful VirtualBox BT skip)"
     log_dry "/etc/environment.d/90-juno-wayland.conf contains MOZ_ENABLE_WAYLAND=1"
     log_dry "zram0 active and sysctl -n vm.swappiness == 10"
     log_dry "timeshift installed and /etc/timeshift/timeshift.json has btrfs_mode == false"
@@ -143,7 +257,7 @@ else
 fi
 
 # 3. Core system services & tools
-for svc in seatd NetworkManager bluetooth; do
+for svc in seatd NetworkManager udisks2; do
     if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "${svc}.service"; then
         log_pass "Service active: ${svc}.service"
     else
@@ -151,13 +265,27 @@ for svc in seatd NetworkManager bluetooth; do
     fi
 done
 
-for bin in pipewire wireplumber wpctl wlsunset grim slurp flatpak; do
+if is_virtualbox_env && ! has_bluetooth_adapter; then
+    log_skip "bluetooth.service runtime check skipped in VirtualBox (no BT controller attached)"
+elif command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet bluetooth.service; then
+    log_pass "Service active: bluetooth.service"
+else
+    log_warn "Service not active: bluetooth.service"
+fi
+
+for bin in pipewire wireplumber wpctl wlsunset grim slurp flatpak udisksctl bluetoothctl; do
     if command -v "$bin" >/dev/null 2>&1; then
         log_pass "Tool installed: ${bin}"
     else
         log_fail "Tool missing: ${bin}"
     fi
 done
+
+if OBEXD_BIN="$(find_obexd_bin)"; then
+    log_pass "Tool installed: obexd (${OBEXD_BIN})"
+else
+    log_fail "Tool missing: obexd (install bluez-obexd)"
+fi
 
 if dpkg -s xdg-desktop-portal >/dev/null 2>&1; then
     log_pass "xdg-desktop-portal package installed"

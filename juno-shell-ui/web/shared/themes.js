@@ -141,7 +141,63 @@
     return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
   }
 
+  const GLASS_DYNAMIC_KEY = 'glass_dynamic';
+
+  function applyGlassDynamicTheme(lum, lightRgb) {
+    const r = document.documentElement.style;
+    const L = typeof lum === 'number' && Number.isFinite(lum) ? lum : 0.22;
+    const isLight = L > 0.58;
+    const lrgb = (Array.isArray(lightRgb) && lightRgb.length === 3)
+      ? lightRgb.map((v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))))
+      : (isLight ? [29, 90, 148] : [142, 166, 255]);
+
+    let accentHex = isLight ? '#1d5a94' : '#7a8cff';
+    let brandInk = '#ffffff';
+    if (!isLight) {
+      const accLum = (0.2126 * lrgb[0] + 0.7152 * lrgb[1] + 0.0722 * lrgb[2]) / 255;
+      const mix = accLum > 0.32 ? lrgb : [122, 140, 255];
+      accentHex = rgbToHex(mix);
+      const effLum = (0.2126 * mix[0] + 0.7152 * mix[1] + 0.0722 * mix[2]) / 255;
+      brandInk = effLum > 0.62 ? '#0b0b0d' : '#ffffff';
+    }
+
+    r.setProperty('color-scheme', isLight ? 'light' : 'dark');
+    r.setProperty('--accent', accentHex);
+    r.setProperty('--brand-ink', brandInk);
+    r.setProperty('--accent-soft', isLight ? 'rgba(29, 90, 148, 0.20)' : hexAlpha(accentHex, 0.28));
+    r.setProperty('--accent-text', isLight ? '#0f3f6c' : '#e6eeff');
+    r.setProperty('--text', isLight ? '#102033' : '#f5f8ff');
+    r.setProperty('--muted', isLight ? 'rgba(16, 32, 51, 0.70)' : 'rgba(236, 242, 255, 0.74)');
+    r.setProperty('--pane', isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(12, 16, 28, 0.22)');
+    r.setProperty('--pane-strong', isLight ? 'rgba(255, 255, 255, 0.26)' : 'rgba(12, 16, 28, 0.26)');
+    r.setProperty('--glass-bg', isLight
+      ? 'linear-gradient(155deg, rgba(255, 255, 255, 0.24) 0%, rgba(242, 248, 255, 0.17) 100%)'
+      : 'linear-gradient(155deg, rgba(16, 22, 36, 0.24) 0%, rgba(10, 14, 24, 0.17) 100%)');
+    r.setProperty('--glass-strong-bg', isLight
+      ? 'linear-gradient(160deg, rgba(255, 255, 255, 0.24) 0%, rgba(242, 248, 255, 0.18) 100%)'
+      : 'linear-gradient(160deg, rgba(16, 22, 36, 0.24) 0%, rgba(10, 14, 24, 0.18) 100%)');
+    r.setProperty('--glass-highlight', 'transparent');
+    r.setProperty('--panel-hairline', isLight ? 'rgba(16, 32, 51, 0.22)' : 'rgba(255, 255, 255, 0.28)');
+    r.setProperty('--glass-tile-bg', isLight
+      ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.30) 0%, rgba(244, 249, 255, 0.18) 100%)'
+      : 'linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.04) 100%)');
+    r.setProperty('--pane-hover', isLight ? 'rgba(16, 32, 51, 0.09)' : 'rgba(255, 255, 255, 0.12)');
+    r.setProperty('--border', isLight ? 'rgba(16, 32, 51, 0.18)' : 'rgba(255, 255, 255, 0.20)');
+    r.setProperty('--border-strong', isLight ? 'rgba(16, 32, 51, 0.30)' : 'rgba(255, 255, 255, 0.34)');
+    r.setProperty('--term-prompt', isLight ? '#0f3f6c' : '#dce6ff');
+    r.setProperty('--shadow', isLight
+      ? '0 4px 12px rgba(16, 32, 51, 0.11), 0 1px 3px rgba(16, 32, 51, 0.06)'
+      : '0 6px 16px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.18)');
+    document.body.classList.toggle('theme-sill', isLight);
+    document.body.classList.add('theme-glass-dynamic');
+    return { key: GLASS_DYNAMIC_KEY, name: 'Glass Dynamic', light: isLight };
+  }
+
   function applyThemeVars(key) {
+    if (String(key || '').trim().toLowerCase() === GLASS_DYNAMIC_KEY) {
+      return applyGlassDynamicTheme(0.22);
+    }
+    document.body.classList.remove('theme-glass-dynamic');
     const t = THEMES[key] || THEMES.sill;
     const r = document.documentElement.style;
     r.setProperty('color-scheme', t.light ? 'light' : 'dark');
@@ -254,7 +310,7 @@
     const c = lerpRgb(curr.rgbC, next.rgbC, t);
     const accent = lerpRgb(curr.rgbAcc, next.rgbAcc, t);
     const lum = (0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2]) / 255;
-    const isLight = lum > 0.56;
+    const isLight = lum > 0.58;
 
     const fxWeights = {};
     fxWeights[curr.fx] = (fxWeights[curr.fx] || 0) + (1 - t);
@@ -301,6 +357,47 @@
     document.body.classList.toggle('theme-sill', Boolean(isLight));
   }
 
+  /* Apply true background-luminance auto-contrast (> 0.58 -> dark ink #102033, <= 0.58 -> light ink #f5f8ff)
+   * while preserving the user's chosen theme accent color across Picture, Slideshow, Video, Solid, and Theme modes. */
+  function applyWallpaperContrast(luminance, themeKey) {
+    if (String(themeKey || '').trim().toLowerCase() === GLASS_DYNAMIC_KEY) {
+      const res = applyGlassDynamicTheme(luminance);
+      return { isLight: res.light, luminance: typeof luminance === 'number' ? luminance : 0.22 };
+    }
+    document.body.classList.remove('theme-glass-dynamic');
+    const baseTheme = THEMES[themeKey] || THEMES.sill;
+    const lum = (typeof luminance === 'number' && Number.isFinite(luminance))
+      ? luminance
+      : (baseTheme.light ? 0.85 : 0.17);
+    const bright = lum > 0.58;
+
+    if (bright) {
+      applyThemeVars('sill');
+      const r = document.documentElement.style;
+      r.setProperty('--text', '#102033');
+      r.setProperty('--muted', 'rgba(16, 32, 51, 0.78)');
+      if (!baseTheme.light) {
+        const accRgb = hexToRgbTuple(baseTheme.accent);
+        const accLum = (0.2126 * accRgb[0] + 0.7152 * accRgb[1] + 0.0722 * accRgb[2]) / 255;
+        r.setProperty('--accent', baseTheme.accent);
+        r.setProperty('--brand-ink', accLum > 0.62 ? '#102033' : '#ffffff');
+        r.setProperty('--accent-soft', hexAlpha(baseTheme.accent, 0.16));
+        r.setProperty('--accent-text', accLum > 0.52 ? '#102033' : baseTheme.accent);
+      }
+      document.body.classList.add('theme-sill');
+      return { isLight: true, luminance: lum };
+    }
+
+    // Dark background (luminance <= 0.58): ensure dark frosted glass + crisp #f5f8ff light ink
+    const darkKey = baseTheme.light ? 'cool' : baseTheme.key;
+    applyThemeVars(darkKey);
+    const r = document.documentElement.style;
+    r.setProperty('--text', '#f5f8ff');
+    r.setProperty('--muted', 'rgba(245, 248, 255, 0.74)');
+    document.body.classList.remove('theme-sill');
+    return { isLight: false, luminance: lum };
+  }
+
   function postShell(payload) {
     try {
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.junoShell) {
@@ -313,10 +410,13 @@
 
   window.JUNO_THEME_ORDER = THEME_ORDER;
   window.JUNO_THEMES = THEMES;
+  window.JUNO_GLASS_DYNAMIC_KEY = GLASS_DYNAMIC_KEY;
   window.JUNO_CYCLE_STOPS = CYCLE_24H_STOPS;
   window.junoClamPearlSvg = clamPearlSvg;
   window.junoHexAlpha = hexAlpha;
   window.junoApplyTheme = applyThemeVars;
+  window.junoApplyGlassDynamic = applyGlassDynamicTheme;
+  window.junoApplyWallpaperContrast = applyWallpaperContrast;
   window.junoSample24hCycle = sample24hCycle;
   window.junoApplyDynamicPalette = applyDynamicPalette;
   window.junoPostShell = postShell;

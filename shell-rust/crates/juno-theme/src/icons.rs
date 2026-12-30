@@ -14,6 +14,7 @@ pub enum IconKind {
     Close,
     Play,
     Power,
+    Restart,
     Folder,
 }
 
@@ -46,6 +47,9 @@ pub fn icon_svg(kind: IconKind, stroke_hex: &str) -> String {
         IconKind::Close => r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#,
         IconKind::Play => r#"<polygon points="7.5,5.5 18.5,12 7.5,18.5"/>"#,
         IconKind::Power => r#"<path d="M12 4.2v7.2"/><path d="M7.2 7.2a6.8 6.8 0 1 0 9.6 0"/>"#,
+        IconKind::Restart => {
+            r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>"#
+        }
         IconKind::Folder => {
             r#"<path d="M3.5 6.5a2 2 0 0 1 2-2h4.2l1.8 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>"#
         }

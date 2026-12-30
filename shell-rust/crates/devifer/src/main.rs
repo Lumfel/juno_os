@@ -419,7 +419,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     left_pane.add_css_class("juno-subpane");
     left_pane.set_width_request(256);
 
-    let left_hdr = Label::new(Some("DEV NOTES & DEADLINES"));
+    let left_hdr = Label::new(Some("Dev Notes"));
     left_hdr.add_css_class("juno-eyebrow");
     left_hdr.set_halign(Align::Start);
     left_pane.append(&left_hdr);
@@ -438,12 +438,12 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
 
     let note_body_entry = Entry::new();
     note_body_entry.add_css_class("juno-entry");
-    note_body_entry.set_placeholder_text(Some("Details / next step..."));
+    note_body_entry.set_placeholder_text(Some("Details"));
     left_pane.append(&note_body_entry);
 
     let note_deadline_entry = Entry::new();
     note_deadline_entry.add_css_class("juno-entry");
-    note_deadline_entry.set_placeholder_text(Some("Deadline ISO-8601 (optional)"));
+    note_deadline_entry.set_placeholder_text(Some("Deadline"));
     left_pane.append(&note_deadline_entry);
 
     let note_actions = GtkBox::new(Orientation::Horizontal, 6);
@@ -515,7 +515,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     right_pane.add_css_class("juno-subpane");
     right_pane.set_width_request(236);
 
-    let recent_hdr = Label::new(Some("RECENTLY OPENED"));
+    let recent_hdr = Label::new(Some("Recent"));
     recent_hdr.add_css_class("juno-eyebrow");
     recent_hdr.set_halign(Align::Start);
     right_pane.append(&recent_hdr);
@@ -523,7 +523,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     let recent_list = GtkBox::new(Orientation::Vertical, 4);
     right_pane.append(&recent_list);
 
-    let all_hdr = Label::new(Some("ALL PROJECT FOLDERS"));
+    let all_hdr = Label::new(Some("Folders"));
     all_hdr.add_css_class("juno-eyebrow");
     all_hdr.set_halign(Align::Start);
     right_pane.append(&all_hdr);
@@ -611,8 +611,8 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
                     files_list.append(&empty);
                 }
             } else {
-                proj_title.set_text("No projects discovered yet");
-                proj_meta.set_text("Create project folders under ~/Dev or add a Dev Note to begin.");
+                proj_title.set_text("No projects yet");
+                proj_meta.set_text("Add or create a project folder");
             }
 
             // Left pane: notes for selected project (filtered by search query if active)
@@ -662,7 +662,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
                     }
 
                     let toggles = GtkBox::new(Orientation::Horizontal, 8);
-                    let pin_cb = CheckButton::with_label("Boot takeover");
+                    let pin_cb = CheckButton::with_label("Show at boot");
                     pin_cb.set_active(note.show_in_boot_takeover);
                     let nid = note.id.clone();
                     let st_pin = state.clone();
@@ -872,15 +872,9 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
         let sl = status_lbl.clone();
         test_notify_btn.connect_clicked(move |_| {
             let pid = st_n.borrow().selected_project_id.clone();
-            fire_os_notification(
-                "Devifer Reminder",
-                &format!(
-                    "Reminder check for project '{}'.",
-                    if pid.is_empty() { "workspace" } else { &pid }
-                ),
-                "normal",
-            );
-            sl.set_text("Sent desktop notification");
+            let proj = if pid.is_empty() { "workspace" } else { &pid };
+            fire_os_notification(&format!("Reminder: {proj}"), "Devifer reminder", "normal");
+            sl.set_text("Reminder sent");
         });
     }
 

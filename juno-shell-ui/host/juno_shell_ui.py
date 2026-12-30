@@ -52,10 +52,14 @@ from host.alarms import (  # noqa: E402
     toggle_alarm,
 )
 from host.background import (  # noqa: E402
+    JUNO_MEDIA_SCHEME,
     advance_slideshow,
     apply_background_patch,
+    apply_picked_background_path,
     background_to_frontend,
+    list_media_dir,
     load_background_config,
+    resolve_juno_media_uri,
     save_background_config,
 )
 from host.config import (  # noqa: E402
@@ -91,6 +95,7 @@ from host.optics import (  # noqa: E402
 )
 from host.pty_backend import load_guide_commands  # noqa: E402
 from host.system_bridge import (  # noqa: E402
+    execute_lock_power_action,
     launch_app,
     open_user_path,
     play_alert_chime,
@@ -107,6 +112,7 @@ from host.system_bridge import (  # noqa: E402
     set_wifi,
     shutdown_system,
     suspend_system,
+    sync_session_activation_env,
     toggle_mute,
     trigger_screenshot,
     validate_update_channel,
@@ -147,10 +153,49 @@ def _disable_webkit_partial_damage(webkit_mod: Any, settings: Any) -> list[str]:
 
 
 def is_ipc_allowed_while_locked(action: str, locked: bool) -> bool:
-    """While locked, reject every IPC command except `resume-desktop`."""
+    """While locked, reject every IPC command except `resume-desktop`, lock power, and Game Mode state sync."""
     if not locked:
         return True
-    return action == "resume-desktop"
+    return action in (
+        "resume-desktop",
+        "lock-reboot",
+        "lock-poweroff",
+        "game-mode-enter",
+        "game-mode-exit",
+    )
+
+
+def reconcile_shell_game_mode_state(
+    set_game_mode_shell_fn: Any,
+    *,
+    active_check_fn: Any = is_game_mode_active,
+) -> bool:
+    """Synchronize shell Game Mode state (dock hidden, desktop FX pause, DND) from `juno-game-mode.json`."""
+    active = bool(active_check_fn())
+    set_game_mode_shell_fn(active)
+    return active
+
+
+def handle_lock_power_ipc(
+    action: str,
+    *,
+    locked: bool,
+    set_session_locked: Any = None,
+    power_executor: Any = execute_lock_power_action,
+) -> tuple[bool, str]:
+    """Execute an allowlisted lock-screen power IPC action without unlocking or dismissing the session."""
+    if not is_ipc_allowed_while_locked(action, locked):
+        return False, f"IPC action rejected while locked: {action!r}"
+    mapping = {
+        "lock-reboot": "reboot",
+        "lock-poweroff": "poweroff",
+    }
+    power_key = mapping.get(action)
+    if power_key is None:
+        return False, f"Unsupported lock power IPC action: {action!r}"
+    # Deliberately never invokes set_session_locked(False) — zero lock bypass
+    _ = set_session_locked
+    return power_executor(power_key)
 
 
 def check_gi_deps() -> tuple[bool, str]:
@@ -223,12 +268,70 @@ def _apply_dock_geometry(win: Any, ls: Any, dock_edge: str) -> None:
         # Tight 72px exclusive zone (8px edge margin + 64px surface) so transparent dock space
         # never overlaps or steals clicks from maximized application windows.
         ls.set_exclusive_zone(win, 72)
+        if hasattr(ls, "set_keyboard_mode") and hasattr(ls, "KeyboardMode"):
+            ls.set_keyboard_mode(win, ls.KeyboardMode.NONE)
     if edge in ("left", "right"):
         win.set_default_size(64, 620)
         win.set_size_request(64, 620)
     else:
         win.set_default_size(1140, 64)
         win.set_size_request(1140, 64)
+
+
+def _apply_dock_game_mode_geometry(
+    win: Any,
+    ls: Any,
+    dock_edge: str,
+    *,
+    game_mode: bool,
+    revealed: bool,
+) -> None:
+    """Configure Dock layer-shell geometry during Game Mode (`exclusive_zone=0` hover-reveal handle).
+
+    - Normal desktop (`game_mode=False`): standard 72px exclusive zone.
+    - Game Mode collapsed (`game_mode=True, revealed=False`): `exclusive_zone=0`, compact `88x12`
+      (or `12x88` vertical) edge strip at margin `0` hosting the subtle `36px x 4px` hover handle
+      so fullscreen games cover the screen cleanly and never lose edge clicks outside the handle.
+    - Game Mode hovered (`game_mode=True, revealed=True`): `exclusive_zone=0`, full dock pill size
+      so the user can click `Game Mode · Exit` or any dock button without resizing the game window.
+    """
+    if not game_mode:
+        _apply_dock_geometry(win, ls, dock_edge)
+        return
+
+    edge = (dock_edge or "bottom").strip().lower()
+    if edge not in ("bottom", "top", "left", "right"):
+        edge = "bottom"
+
+    if ls is not None and ls.is_supported():
+        ls.set_anchor(win, ls.Edge.TOP, edge == "top")
+        ls.set_anchor(win, ls.Edge.BOTTOM, edge == "bottom")
+        ls.set_anchor(win, ls.Edge.LEFT, edge == "left")
+        ls.set_anchor(win, ls.Edge.RIGHT, edge == "right")
+        margin_px = 8 if revealed else 0
+        ls.set_margin(win, ls.Edge.TOP, margin_px if edge == "top" else 0)
+        ls.set_margin(win, ls.Edge.BOTTOM, margin_px if edge == "bottom" else 0)
+        ls.set_margin(win, ls.Edge.LEFT, margin_px if edge == "left" else 0)
+        ls.set_margin(win, ls.Edge.RIGHT, margin_px if edge == "right" else 0)
+        ls.set_exclusive_zone(win, 0)
+        if hasattr(ls, "set_keyboard_mode") and hasattr(ls, "KeyboardMode"):
+            kb_mode = ls.KeyboardMode.ON_DEMAND if revealed else ls.KeyboardMode.NONE
+            ls.set_keyboard_mode(win, kb_mode)
+
+    if revealed:
+        if edge in ("left", "right"):
+            win.set_default_size(64, 620)
+            win.set_size_request(64, 620)
+        else:
+            win.set_default_size(1140, 64)
+            win.set_size_request(1140, 64)
+    else:
+        if edge in ("left", "right"):
+            win.set_default_size(12, 88)
+            win.set_size_request(12, 88)
+        else:
+            win.set_default_size(88, 12)
+            win.set_size_request(88, 12)
 
 
 def _apply_apps_geometry(win: Any, ls: Any, dock_edge: str) -> None:
@@ -358,6 +461,14 @@ def run_shell_daemon() -> int:
         _log_startup(f"game_mode startup recovery check skipped: {exc}")
 
     initial_state = load_shell_state()
+    # Propagate profile-appropriate GTK4 renderer vars (VirtualBox `GSK_RENDERER=cairo` +
+    # `LIBGL_ALWAYS_SOFTWARE=1` vs native `GSK_RENDERER=ngl`) to `systemd --user` + D-Bus and
+    # restart `xdg-desktop-portal-gtk.service` on VirtualBox so Nautilus & portal dialogs render visibly.
+    threading.Thread(
+        target=sync_session_activation_env,
+        args=(initial_state.hardware_profile,),
+        daemon=True,
+    ).start()
     initial_bg = load_background_config()
     if initial_bg.get("mode") == "slideshow" and initial_bg.get("slideshow_folder"):
         initial_bg, bg_changed = advance_slideshow(
@@ -399,10 +510,14 @@ def run_shell_daemon() -> int:
         "apps_open": False,
         "apps_show_src": 0,
         "apps_hide_src": 0,
+        "search_open": False,
         "search_hide_src": 0,
         "locked": False,
         "modal_dialog_open": False,
         "game_mode": is_game_mode_active(),
+        "game_mode_busy": False,
+        "game_mode_op_lock": threading.Lock(),
+        "dock_game_revealed": False,
         "dock_hidden": False,
         "dnd": False,
         "ipc": None,
@@ -428,6 +543,84 @@ def run_shell_daemon() -> int:
         flags=Gio.ApplicationFlags.FLAGS_NONE,
     )
 
+    def _register_juno_media_scheme() -> None:
+        """Register CORS-enabled `juno-media://wallpaper/<path>` on the default WebContext.
+
+        WebKitGTK 6.0 restricts `file://` documents under `juno-shell-ui/web/` from loading
+        cross-directory `file:///home/<user>/Pictures/*.jpg` assets or reading pixels into
+        `<canvas>` (`optCanvas.getImageData` / `toDataURL`). Serving validated regular image
+        files over `juno-media://` guarantees reliable wallpaper rendering, Recent Images
+        thumbnails, and untainted SDF glass refraction snapshots.
+        """
+        try:
+            web_ctx = WebKit.WebContext.get_default()
+        except Exception as exc:
+            _log_startup(f"WebContext unavailable for {JUNO_MEDIA_SCHEME}: {exc}")
+            return
+
+        try:
+            sec_mgr = web_ctx.get_security_manager()
+            if sec_mgr is not None:
+                if hasattr(sec_mgr, "register_uri_scheme_as_cors_enabled"):
+                    sec_mgr.register_uri_scheme_as_cors_enabled(JUNO_MEDIA_SCHEME)
+                if hasattr(sec_mgr, "register_uri_scheme_as_local"):
+                    sec_mgr.register_uri_scheme_as_local(JUNO_MEDIA_SCHEME)
+        except Exception as exc:
+            _log_startup(f"security_manager registration warning: {exc}")
+
+        def _handle_juno_media_request(req: Any, *_extra: Any) -> None:
+            uri = ""
+            try:
+                uri = str(req.get_uri() or "")
+                resolved = resolve_juno_media_uri(uri)
+                if resolved is None:
+                    err = GLib.Error.new_literal(
+                        Gio.io_error_quark(),
+                        "Blocked or missing wallpaper media path",
+                        int(Gio.IOErrorEnum.NOT_FOUND),
+                    )
+                    req.finish_error(err)
+                    return
+                img_path, mime = resolved
+                raw_bytes = img_path.read_bytes()
+                gbytes = GLib.Bytes.new(raw_bytes)
+                stream = Gio.MemoryInputStream.new_from_bytes(gbytes)
+                if hasattr(WebKit, "URISchemeResponse") and hasattr(req, "finish_with_response"):
+                    resp = WebKit.URISchemeResponse.new(stream, len(raw_bytes))
+                    resp.set_status(200, "OK")
+                    resp.set_content_type(mime)
+                    try:
+                        gi.require_version("Soup", "3.0")
+                        from gi.repository import Soup  # type: ignore[import-not-found]
+
+                        hdrs = Soup.MessageHeaders.new(Soup.MessageHeadersType.RESPONSE)
+                        hdrs.append("Access-Control-Allow-Origin", "*")
+                        hdrs.append("Cache-Control", "no-cache")
+                        resp.set_http_headers(hdrs)
+                    except Exception:
+                        pass
+                    req.finish_with_response(resp)
+                else:
+                    req.finish(stream, len(raw_bytes), mime)
+            except Exception as exc:
+                _log_startup(f"juno-media load error for {uri!r}: {exc}")
+                try:
+                    err = GLib.Error.new_literal(
+                        Gio.io_error_quark(),
+                        str(exc),
+                        int(Gio.IOErrorEnum.FAILED),
+                    )
+                    req.finish_error(err)
+                except Exception:
+                    pass
+
+        try:
+            web_ctx.register_uri_scheme(JUNO_MEDIA_SCHEME, _handle_juno_media_request)
+        except Exception as exc:
+            _log_startup(f"register_uri_scheme({JUNO_MEDIA_SCHEME}) warning: {exc}")
+
+    _register_juno_media_scheme()
+
     def eval_view(name: str, js: str) -> None:
         wv = state_box["views"].get(name)
         if wv is not None:
@@ -437,7 +630,9 @@ def run_shell_daemon() -> int:
         payload = json.dumps(
             {
                 "state": state_box["state"].to_frontend_dict(),
-                "background": background_to_frontend(state_box["background"]),
+                "background": background_to_frontend(
+                    state_box["background"], uri_scheme=JUNO_MEDIA_SCHEME
+                ),
                 "updateInfo": state_box["update_info"],
                 "updateChecking": state_box["update_checking"],
                 "optics": state_box["optics"],
@@ -447,6 +642,7 @@ def run_shell_daemon() -> int:
                 "jnCommands": state_box["jn_commands"],
                 "quickFiles": state_box["quick_files"],
                 "gameMode": state_box["game_mode"],
+                "gameModeBusy": state_box["game_mode_busy"],
                 "dnd": state_box["dnd"],
             }
         )
@@ -457,9 +653,16 @@ def run_shell_daemon() -> int:
     def broadcast_optics() -> None:
         payload = json.dumps(state_box["optics"])
         js = f"window.__junoSyncOptics && window.__junoSyncOptics({payload});"
-        for name in ("dock", "panel", "search"):
+        for name in ("dock", "panel", "search", "apps"):
             if name in state_box["views"]:
                 eval_view(name, js)
+
+    def _sync_desktop_clock_dim() -> None:
+        dimmed = bool(state_box["apps_open"] or state_box["search_open"])
+        eval_view(
+            "desktop",
+            f"window.__junoSetClockOverlayDim && window.__junoSetClockOverlayDim({json.dumps(dimmed)});",
+        )
 
     def push_toast(title: str, body: str = "") -> None:
         if state_box["dnd"] or state_box["game_mode"]:
@@ -518,63 +721,171 @@ def run_shell_daemon() -> int:
         win.connect("notify::is-active", _on_active)
 
     def open_background_picker(kind: str) -> None:
-        """Open a native GTK4 FileDialog for photos or slideshow folders while suppressing blur-dismiss."""
-        parent_win = state_box["windows"].get("panel") or state_box["windows"].get("desktop")
-        if parent_win is None or not hasattr(Gtk, "FileDialog"):
-            push_toast("Background", "Native GTK4 FileDialog unavailable in this session")
+        """Open a GTK4 FileDialog (with in-process FileChooserNative fallback) without losing the panel."""
+        pwin = state_box["windows"].get("panel")
+        parent_win = pwin or state_box["windows"].get("desktop")
+        if parent_win is None:
+            push_toast("Background", "Shell window unavailable for file selection")
             return
 
         state_box["modal_dialog_open"] = True
+        state_box["panel_last_interaction_ts"] = time.monotonic()
         _cancel_overlay_blur_timer("panel")
 
-        dialog = Gtk.FileDialog()
-        dialog.set_modal(True)
+        # Temporarily drop panel_win from Layer.OVERLAY -> Layer.TOP (KeyboardMode.NONE) while the
+        # picker is open so the xdg_toplevel file chooser maps IN FRONT OF the panel and takes focus
+        # in niri rather than hiding behind an OVERLAY surface.
+        if (
+            pwin is not None
+            and state_box["panel_open"]
+            and LayerShell is not None
+            and LayerShell.is_supported()
+        ):
+            try:
+                LayerShell.set_layer(pwin, LayerShell.Layer.TOP)
+                _set_layer_kb_mode(pwin, LayerShell.KeyboardMode.NONE)
+            except Exception:
+                pass
+
         pics_dir = Path.home() / "Pictures"
         init_dir = pics_dir if pics_dir.is_dir() else Path.home()
-        try:
-            dialog.set_initial_folder(Gio.File.new_for_path(str(init_dir)))
-        except Exception:
-            pass
+
+        def _make_image_filter() -> Any:
+            img_filter = Gtk.FileFilter()
+            img_filter.set_name("Images (PNG, JPEG, WebP)")
+            for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.JPG", "*.JPEG", "*.WEBP"):
+                img_filter.add_pattern(pat)
+            return img_filter
+
+        def _commit_picked_path(chosen: str | None) -> None:
+            if not chosen:
+                return
+            ok, saved, err = apply_picked_background_path(
+                state_box["background"], kind, chosen
+            )
+            if not ok:
+                push_toast("Background", err or "Could not apply selected path")
+                return
+            state_box["background"] = saved
+            if kind != "folder" and saved.get("picture_path"):
+                save_shell_updates(
+                    {"wallpaperMode": "photo", "photoPath": saved["picture_path"]},
+                    sync_bridge=False,
+                    sync_zen=False,
+                )
+                state_box["state"] = load_shell_state()
+            broadcast_state()
 
         def _release_modal() -> None:
-            pwin = state_box["windows"].get("panel")
-            if pwin is not None and state_box["panel_open"]:
-                pwin.set_visible(True)
-                pwin.present()
+            state_box["panel_last_interaction_ts"] = time.monotonic()
+            pw = state_box["windows"].get("panel")
+            if pw is not None and state_box["panel_open"]:
+                if LayerShell is not None and LayerShell.is_supported():
+                    try:
+                        LayerShell.set_layer(pw, LayerShell.Layer.OVERLAY)
+                        _set_layer_kb_mode(pw, LayerShell.KeyboardMode.ON_DEMAND)
+                    except Exception:
+                        pass
+                pw.set_visible(True)
+                pw.present()
 
             def _clear_flag() -> bool:
                 state_box["modal_dialog_open"] = False
                 return False
 
-            GLib.timeout_add(260, _clear_flag)
+            GLib.timeout_add(320, _clear_flag)
+
+        def _is_user_cancel(exc: Exception) -> bool:
+            msg_low = str(exc).lower()
+            return any(tok in msg_low for tok in ("dismissed", "cancelled", "canceled"))
+
+        def _open_fallback_chooser() -> bool:
+            if not hasattr(Gtk, "FileChooserNative"):
+                return False
+            try:
+                act = (
+                    Gtk.FileChooserAction.SELECT_FOLDER
+                    if kind == "folder"
+                    else Gtk.FileChooserAction.OPEN
+                )
+                title = (
+                    "Choose a Slideshow Folder"
+                    if kind == "folder"
+                    else "Choose a Background Photo"
+                )
+                chooser = Gtk.FileChooserNative.new(title, parent_win, act, "Select", "Cancel")
+                chooser.set_modal(True)
+                try:
+                    chooser.set_current_folder(Gio.File.new_for_path(str(init_dir)))
+                except Exception:
+                    pass
+                if kind != "folder":
+                    try:
+                        chooser.add_filter(_make_image_filter())
+                    except Exception:
+                        pass
+                # Keep strong ref on state_box until response fires so GC never drops native dialog
+                state_box["_active_file_chooser"] = chooser
+
+                def _on_native_resp(dlg: Any, resp_id: Any) -> None:
+                    state_box.pop("_active_file_chooser", None)
+                    try:
+                        if resp_id == Gtk.ResponseType.ACCEPT:
+                            gf = dlg.get_file()
+                            _commit_picked_path(gf.get_path() if gf is not None else None)
+                    except Exception as nexc:
+                        _log_startup(f"fallback FileChooserNative error: {nexc}")
+                    finally:
+                        try:
+                            dlg.destroy()
+                        except Exception:
+                            pass
+                        _release_modal()
+
+                chooser.connect("response", _on_native_resp)
+                chooser.show()
+                return True
+            except Exception as fexc:
+                _log_startup(f"fallback FileChooserNative launch failed: {fexc}")
+                return False
+
+        if not hasattr(Gtk, "FileDialog"):
+            if not _open_fallback_chooser():
+                _release_modal()
+                push_toast("Background", "Native GTK4 FileDialog unavailable in this session")
+            return
+
+        dialog = Gtk.FileDialog()
+        dialog.set_modal(True)
+        try:
+            dialog.set_initial_folder(Gio.File.new_for_path(str(init_dir)))
+        except Exception:
+            pass
 
         if kind == "folder":
             dialog.set_title("Choose a Slideshow Folder")
 
             def _on_folder_done(dlg: Any, res: Any) -> None:
+                used_fallback = False
                 try:
                     gfile = dlg.select_folder_finish(res)
                     chosen = gfile.get_path() if gfile is not None else None
-                    if chosen:
-                        updated = apply_background_patch(
-                            state_box["background"],
-                            {"mode": "slideshow", "slideshowFolder": chosen},
-                        )
-                        state_box["background"] = save_background_config(updated)
-                        broadcast_state()
-                except Exception:
-                    pass
+                    _commit_picked_path(chosen)
+                except Exception as exc:
+                    if not _is_user_cancel(exc):
+                        _log_startup(f"FileDialog.select_folder failed ({exc}); trying fallback")
+                        used_fallback = _open_fallback_chooser()
+                        if not used_fallback:
+                            push_toast("Background", f"Folder picker failed: {exc}")
                 finally:
-                    _release_modal()
+                    if not used_fallback:
+                        _release_modal()
 
             dialog.select_folder(parent_win, None, _on_folder_done)
         else:
             dialog.set_title("Choose a Background Photo")
             try:
-                img_filter = Gtk.FileFilter()
-                img_filter.set_name("Images (PNG, JPEG, WebP)")
-                for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.PNG", "*.JPG", "*.JPEG", "*.WEBP"):
-                    img_filter.add_pattern(pat)
+                img_filter = _make_image_filter()
                 store = Gio.ListStore.new(Gtk.FileFilter)
                 store.append(img_filter)
                 dialog.set_filters(store)
@@ -583,20 +894,20 @@ def run_shell_daemon() -> int:
                 pass
 
             def _on_file_done(dlg: Any, res: Any) -> None:
+                used_fallback = False
                 try:
                     gfile = dlg.open_finish(res)
                     chosen = gfile.get_path() if gfile is not None else None
-                    if chosen:
-                        updated = apply_background_patch(
-                            state_box["background"],
-                            {"mode": "picture", "picturePath": chosen},
-                        )
-                        state_box["background"] = save_background_config(updated)
-                        broadcast_state()
-                except Exception:
-                    pass
+                    _commit_picked_path(chosen)
+                except Exception as exc:
+                    if not _is_user_cancel(exc):
+                        _log_startup(f"FileDialog.open failed ({exc}); trying fallback")
+                        used_fallback = _open_fallback_chooser()
+                        if not used_fallback:
+                            push_toast("Background", f"Photo picker failed: {exc}")
                 finally:
-                    _release_modal()
+                    if not used_fallback:
+                        _release_modal()
 
             dialog.open(parent_win, None, _on_file_done)
 
@@ -612,10 +923,13 @@ def run_shell_daemon() -> int:
             _set_layer_kb_mode(win, LayerShell.KeyboardMode.NONE)
         if win is None or not win.is_visible():
             state_box["apps_open"] = False
+            _sync_desktop_clock_dim()
             return
         if not state_box["apps_open"]:
+            _sync_desktop_clock_dim()
             return
         state_box["apps_open"] = False
+        _sync_desktop_clock_dim()
         eval_view("apps", "window.__junoAppsAnimateOut && window.__junoAppsAnimateOut();")
         if state_box["apps_hide_src"]:
             GLib.source_remove(state_box["apps_hide_src"])
@@ -720,6 +1034,7 @@ def run_shell_daemon() -> int:
         toggle_search(False)
         state_box["overlay_was_active"]["apps"] = False
         state_box["apps_open"] = True
+        _sync_desktop_clock_dim()
         eval_view("dock", "window.__junoSetAppsOpen && window.__junoSetAppsOpen(true);")
         if LayerShell is not None and LayerShell.is_supported():
             _set_layer_kb_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
@@ -829,6 +1144,8 @@ def run_shell_daemon() -> int:
             state_box["quick_files"] = scan_quick_files()
             broadcast_state()
             state_box["overlay_was_active"]["search"] = False
+            state_box["search_open"] = True
+            _sync_desktop_clock_dim()
             if LayerShell is not None and LayerShell.is_supported():
                 _set_layer_kb_mode(win, LayerShell.KeyboardMode.EXCLUSIVE)
             win.set_visible(True)
@@ -839,6 +1156,8 @@ def run_shell_daemon() -> int:
             eval_view("search", "window.__junoSearchFocus && window.__junoSearchFocus();")
         elif win is not None and win.is_visible():
             state_box["overlay_was_active"]["search"] = False
+            state_box["search_open"] = False
+            _sync_desktop_clock_dim()
             if LayerShell is not None and LayerShell.is_supported():
                 _set_layer_kb_mode(win, LayerShell.KeyboardMode.NONE)
             eval_view("search", "window.__junoSearchAnimateOut && window.__junoSearchAnimateOut();")
@@ -851,6 +1170,9 @@ def run_shell_daemon() -> int:
                 return False
 
             state_box["search_hide_src"] = GLib.timeout_add(220, _hide_search)
+        else:
+            state_box["search_open"] = False
+            _sync_desktop_clock_dim()
 
     def reload_from_disk() -> None:
         prev: ShellState = state_box["state"]
@@ -860,7 +1182,13 @@ def run_shell_daemon() -> int:
         apps_win = state_box["windows"].get("apps")
         panel_win = state_box["windows"].get("panel")
         if dock_win is not None and prev.dock_edge != fresh.dock_edge:
-            _apply_dock_geometry(dock_win, LayerShell, fresh.dock_edge)
+            _apply_dock_game_mode_geometry(
+                dock_win,
+                LayerShell,
+                fresh.dock_edge,
+                game_mode=bool(state_box["game_mode"]),
+                revealed=bool(state_box["dock_game_revealed"]),
+            )
         if apps_win is not None and prev.dock_edge != fresh.dock_edge:
             _apply_apps_geometry(apps_win, LayerShell, fresh.dock_edge)
         if panel_win is not None and (
@@ -927,7 +1255,9 @@ def run_shell_daemon() -> int:
                 payload = json.dumps(
                     {
                         "state": state_box["state"].to_frontend_dict(),
-                        "background": background_to_frontend(state_box["background"]),
+                        "background": background_to_frontend(
+                            state_box["background"], uri_scheme=JUNO_MEDIA_SCHEME
+                        ),
                         "updateInfo": state_box["update_info"],
                         "updateChecking": state_box["update_checking"],
                         "optics": state_box["optics"],
@@ -937,10 +1267,16 @@ def run_shell_daemon() -> int:
                         "jnCommands": state_box["jn_commands"],
                         "quickFiles": state_box["quick_files"],
                         "gameMode": state_box["game_mode"],
+                        "gameModeBusy": state_box["game_mode_busy"],
                         "dnd": state_box["dnd"],
                     }
                 )
                 eval_view(name, f"window.__junoSyncState && window.__junoSyncState({payload});")
+                if name == "desktop" and (state_box["locked"] or state_box["game_mode"]):
+                    eval_view(
+                        "desktop",
+                        "window.__junoSetDesktopPaused && window.__junoSetDesktopPaused(true);",
+                    )
                 if name == "dock":
                     refresh_windows_async(force=True)
                 pending = state_box["pending_open"].pop(name, None)
@@ -1114,6 +1450,28 @@ def run_shell_daemon() -> int:
                 patch = msg.get("patch", {})
                 if isinstance(patch, dict):
                     save_shell_updates(patch, sync_bridge=True)
+                    wm_patch = patch.get("wallpaperMode")
+                    photo_patch = patch.get("photoPath")
+                    if wm_patch in ("theme", "cycle_24h"):
+                        bg_upd = apply_background_patch(
+                            state_box["background"],
+                            {"mode": "dynamic", "dynamicStyle": wm_patch},
+                        )
+                        state_box["background"] = save_background_config(bg_upd)
+                    elif wm_patch == "photo" or (
+                        isinstance(photo_patch, str) and photo_patch.strip()
+                    ):
+                        pic_candidate = (
+                            str(photo_patch).strip()
+                            if isinstance(photo_patch, str) and photo_patch.strip()
+                            else state_box["state"].photo_path
+                        )
+                        if pic_candidate:
+                            bg_upd = apply_background_patch(
+                                state_box["background"],
+                                {"mode": "picture", "picturePath": pic_candidate},
+                            )
+                            state_box["background"] = save_background_config(bg_upd)
                     reload_from_disk()
                 return
 
@@ -1129,7 +1487,91 @@ def run_shell_daemon() -> int:
                             sync_zen=False,
                         )
                         state_box["state"] = load_shell_state()
+                    elif updated["mode"] == "picture" and updated.get("picture_path"):
+                        save_shell_updates(
+                            {"wallpaperMode": "photo", "photoPath": updated["picture_path"]},
+                            sync_bridge=False,
+                            sync_zen=False,
+                        )
+                        state_box["state"] = load_shell_state()
+                    elif updated["mode"] == "video" and updated.get("video_path"):
+                        save_shell_updates(
+                            {"wallpaperMode": "video", "videoPath": updated["video_path"]},
+                            sync_bridge=False,
+                            sync_zen=False,
+                        )
+                        state_box["state"] = load_shell_state()
                     broadcast_state()
+                return
+
+            if action == "listMediaDir":
+                req_path = str(msg.get("path", "") or "")
+                req_mode = str(msg.get("mode", "image") or "image")
+                req_id = msg.get("requestId")
+
+                def _bg_list() -> None:
+                    listing = list_media_dir(req_path, req_mode, uri_scheme=JUNO_MEDIA_SCHEME)
+                    if req_id is not None:
+                        listing["requestId"] = req_id
+
+                    def _send_listing() -> bool:
+                        eval_view(
+                            name,
+                            f"window.__junoMediaDirResult && window.__junoMediaDirResult({json.dumps(listing)});",
+                        )
+                        return False
+
+                    GLib.idle_add(_send_listing)
+
+                threading.Thread(target=_bg_list, daemon=True).start()
+                return
+
+            if action == "selectMediaPath":
+                sel_kind = str(msg.get("kind", "photo") or "photo").strip().lower()
+                sel_path = str(msg.get("path", "") or "").strip()
+                ok_pick, saved_bg, err_pick = apply_picked_background_path(
+                    state_box["background"], sel_kind, sel_path
+                )
+                if not ok_pick:
+                    if err_pick:
+                        push_toast("Background", err_pick)
+                    eval_view(
+                        name,
+                        f"window.__junoMediaPickError && window.__junoMediaPickError({json.dumps(err_pick or 'Invalid selection')});",
+                    )
+                    return
+                state_box["background"] = saved_bg
+                if sel_kind in ("photo", "image") and saved_bg.get("picture_path"):
+                    save_shell_updates(
+                        {"wallpaperMode": "photo", "photoPath": saved_bg["picture_path"]},
+                        sync_bridge=False,
+                        sync_zen=False,
+                    )
+                    state_box["state"] = load_shell_state()
+                elif sel_kind == "video" and saved_bg.get("video_path"):
+                    save_shell_updates(
+                        {"wallpaperMode": "video", "videoPath": saved_bg["video_path"]},
+                        sync_bridge=False,
+                        sync_zen=False,
+                    )
+                    state_box["state"] = load_shell_state()
+                broadcast_state()
+                return
+
+            if action == "setDockGameReveal":
+                if state_box["game_mode"]:
+                    rev = bool(msg.get("revealed", False))
+                    if rev != state_box["dock_game_revealed"]:
+                        state_box["dock_game_revealed"] = rev
+                        dock_w = state_box["windows"].get("dock")
+                        if dock_w is not None:
+                            _apply_dock_game_mode_geometry(
+                                dock_w,
+                                LayerShell,
+                                state_box["state"].dock_edge,
+                                game_mode=True,
+                                revealed=rev,
+                            )
                 return
 
             if action == "browseBackgroundPhoto":
@@ -1285,15 +1727,51 @@ def run_shell_daemon() -> int:
                 elif kind == "shutdown":
                     threading.Thread(target=shutdown_system, daemon=True).start()
                 elif kind == "gameMode":
+                    if state_box["game_mode_busy"] or not state_box["game_mode_op_lock"].acquire(
+                        blocking=False
+                    ):
+                        broadcast_state()
+                        return
                     want_on = bool(val) if val is not None else (not state_box["game_mode"])
+                    state_box["game_mode_busy"] = True
+                    broadcast_state()
+
                     def _toggle_gm() -> None:
+                        op_err = ""
                         try:
-                            if want_on:
-                                enter_game_mode()
-                            else:
-                                exit_game_mode()
+                            res = (
+                                enter_game_mode(mode="manual")
+                                if want_on
+                                else exit_game_mode()
+                            )
+                            if not res.get("ok", True):
+                                warns = res.get("warnings") or []
+                                op_err = "; ".join(str(w) for w in warns) or "Game Mode warning"
                         except Exception as exc:
+                            op_err = str(exc)
                             _log_startup(f"gameMode toggle failed: {exc}")
+
+                        def _finish_gm() -> bool:
+                            try:
+                                actual = is_game_mode_active()
+                                state_box["game_mode_busy"] = False
+                                set_game_mode_shell_fn = state_box.get("set_game_mode_shell")
+                                if callable(set_game_mode_shell_fn):
+                                    set_game_mode_shell_fn(actual)
+                                else:
+                                    state_box["game_mode"] = actual
+                                    broadcast_state()
+                                if op_err:
+                                    push_toast("Game Mode", op_err)
+                            finally:
+                                try:
+                                    state_box["game_mode_op_lock"].release()
+                                except RuntimeError:
+                                    pass
+                            return False
+
+                        GLib.idle_add(_finish_gm)
+
                     threading.Thread(target=_toggle_gm, daemon=True).start()
                 elif kind == "notify":
                     push_toast(str(msg.get("title", "Juno OS")), str(msg.get("body", "")))
@@ -1417,6 +1895,8 @@ def run_shell_daemon() -> int:
             state_box["pending_open"].clear()
             state_box["panel_open"] = False
             state_box["apps_open"] = False
+            state_box["search_open"] = False
+            _sync_desktop_clock_dim()
             eval_view("dock", "window.__junoSetAppsOpen && window.__junoSetAppsOpen(false);")
             for overlay_name in ("panel", "search", "apps"):
                 _cancel_overlay_blur_timer(overlay_name)
@@ -1435,8 +1915,7 @@ def run_shell_daemon() -> int:
                 eval_view("desktop", "window.__junoSetDesktopPaused && window.__junoSetDesktopPaused(true);")
             else:
                 state_box["locked"] = False
-                if not state_box["game_mode"]:
-                    eval_view("desktop", "window.__junoSetDesktopPaused && window.__junoSetDesktopPaused(false);")
+                reconcile_shell_game_mode_state(set_game_mode_shell)
 
         def set_dock_hidden(hidden: bool) -> None:
             state_box["dock_hidden"] = bool(hidden)
@@ -1449,17 +1928,42 @@ def run_shell_daemon() -> int:
             broadcast_state()
 
         def set_game_mode_shell(active: bool) -> None:
-            state_box["game_mode"] = bool(active)
-            state_box["dnd"] = bool(active)
-            if active:
+            is_gm = bool(active)
+            state_box["game_mode"] = is_gm
+            state_box["dnd"] = is_gm
+            state_box["dock_game_revealed"] = False
+            dock_w = state_box["windows"].get("dock")
+            if is_gm:
                 hide_overlays_immediately()
-                set_dock_hidden(True)
+                if dock_w is not None and not state_box["dock_hidden"]:
+                    dock_w.set_visible(True)
+                    _apply_dock_game_mode_geometry(
+                        dock_w,
+                        LayerShell,
+                        state_box["state"].dock_edge,
+                        game_mode=True,
+                        revealed=False,
+                    )
                 eval_view("desktop", "window.__junoSetDesktopPaused && window.__junoSetDesktopPaused(true);")
             else:
-                set_dock_hidden(False)
+                if dock_w is not None:
+                    _apply_dock_game_mode_geometry(
+                        dock_w,
+                        LayerShell,
+                        state_box["state"].dock_edge,
+                        game_mode=False,
+                        revealed=False,
+                    )
+                    dock_w.set_visible(not state_box["dock_hidden"])
                 if not state_box["locked"]:
                     eval_view("desktop", "window.__junoSetDesktopPaused && window.__junoSetDesktopPaused(false);")
             broadcast_state()
+
+        state_box["set_game_mode_shell"] = set_game_mode_shell
+
+        # Resync dock visibility, desktop FX pause, and DND if Game Mode survived recovery on startup
+        if state_box["game_mode"] or is_game_mode_active():
+            reconcile_shell_game_mode_state(set_game_mode_shell)
 
         # IPC listener sharing $XDG_RUNTIME_DIR/juno-shell.sock with Rust `juno-shell`
         def handle_ipc(action: str, payload: dict[str, str]) -> None:
@@ -1482,6 +1986,14 @@ def run_shell_daemon() -> int:
                     set_session_locked(True)
                 elif action == "resume-desktop":
                     set_session_locked(False)
+                elif action in ("lock-reboot", "lock-poweroff"):
+                    # Direct allowlisted systemctl reboot/poweroff — never unlocks session
+                    threading.Thread(
+                        target=handle_lock_power_ipc,
+                        args=(action,),
+                        kwargs={"locked": state_box["locked"]},
+                        daemon=True,
+                    ).start()
                 elif action == "game-mode-enter":
                     set_game_mode_shell(True)
                 elif action == "game-mode-exit":
@@ -1584,7 +2096,7 @@ def run_shell_daemon() -> int:
 
         GLib.timeout_add_seconds(5, poll_alarms)
 
-        # 30-second slideshow rotation check (0% overhead when mode != slideshow or locked/game_mode)
+        # 5-second slideshow rotation check (supports `30s`..`daily` intervals; pauses while locked/game_mode)
         def poll_slideshow() -> bool:
             if state_box["locked"] or state_box["game_mode"]:
                 return True
@@ -1597,7 +2109,7 @@ def run_shell_daemon() -> int:
                 broadcast_state()
             return True
 
-        GLib.timeout_add_seconds(30, poll_slideshow)
+        GLib.timeout_add_seconds(5, poll_slideshow)
 
     def on_shutdown(_gtk_app: Any) -> None:
         ipc_srv = state_box.get("ipc")

@@ -23,18 +23,20 @@ use chrono::Local;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Application, ApplicationWindow, Box as GtkBox, Button, CssProvider, DrawingArea, Label,
-    Orientation, Overlay, PasswordEntry,
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, CssProvider, DrawingArea,
+    EventControllerKey, Label, Orientation, Overlay, PasswordEntry, PropagationPhase,
 };
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use juno_config::{BootConfig, BootTimeline, HardwareProfile, ShellConfig};
 use juno_theme::{
     clam_pearl_image, create_grain_tile_surface, generate_liquid_glass_css, hex_to_rgba,
-    paint_clam_pearl_surface_scaled, paint_grain_overlay, render_clam_pearl_surface, theme_by_key,
+    icon_image, paint_clam_pearl_surface_scaled, paint_grain_overlay, render_clam_pearl_surface,
+    theme_by_key, IconKind,
 };
 use std::cell::{Cell, RefCell};
 use std::env;
 use std::f64::consts::PI;
+use std::process::Command;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -43,6 +45,53 @@ enum LockMode {
     BootThenLock,
     LockOnly,
     PreviewBootOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PowerAction {
+    Reboot,
+    PowerOff,
+}
+
+impl PowerAction {
+    /// Strict allowlisted `systemctl` argv (zero shell expansion).
+    fn argv(self) -> [&'static str; 2] {
+        match self {
+            PowerAction::Reboot => ["systemctl", "reboot"],
+            PowerAction::PowerOff => ["systemctl", "poweroff"],
+        }
+    }
+
+    fn prompt(self) -> &'static str {
+        match self {
+            PowerAction::Reboot => "Restart now?",
+            PowerAction::PowerOff => "Power off now?",
+        }
+    }
+
+    fn confirm_label(self) -> &'static str {
+        match self {
+            PowerAction::Reboot => "Restart",
+            PowerAction::PowerOff => "Power Off",
+        }
+    }
+
+    fn progress_label(self) -> &'static str {
+        match self {
+            PowerAction::Reboot => "Restarting…",
+            PowerAction::PowerOff => "Powering off…",
+        }
+    }
+}
+
+/// Spawn allowlisted `systemctl reboot` / `systemctl poweroff` directly without unlocking.
+fn execute_power_action(action: PowerAction) -> Result<&'static str, String> {
+    let argv = action.argv();
+    Command::new(argv[0])
+        .arg(argv[1])
+        .spawn()
+        .map(|_| action.progress_label())
+        .map_err(|e| format!("Failed to run {} {}: {}", argv[0], argv[1], e))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -838,6 +887,132 @@ fn build_ui(app: &Application, mode: LockMode, theme_override: Option<String>) {
     bot_sp.set_vexpand(true);
     lock_scrim.append(&bot_sp);
 
+    // Bottom-right minimal 1.25px monochrome Restart & Power Off controls with inline 2-step confirm
+    let icon_stroke = if final_wave.light { "#102033" } else { "#eef1ff" };
+    let power_dock = GtkBox::new(Orientation::Horizontal, 6);
+    power_dock.set_halign(Align::End);
+    power_dock.set_valign(Align::End);
+    power_dock.set_margin_end(24);
+    power_dock.set_margin_bottom(22);
+
+    let power_icons = GtkBox::new(Orientation::Horizontal, 4);
+    let restart_btn = Button::new();
+    restart_btn.set_child(Some(&icon_image(IconKind::Restart, icon_stroke, 16)));
+    restart_btn.set_tooltip_text(Some("Restart"));
+    restart_btn.add_css_class("juno-lock-power-btn");
+    power_icons.append(&restart_btn);
+
+    let poweroff_btn = Button::new();
+    poweroff_btn.set_child(Some(&icon_image(IconKind::Power, icon_stroke, 16)));
+    poweroff_btn.set_tooltip_text(Some("Power Off"));
+    poweroff_btn.add_css_class("juno-lock-power-btn");
+    power_icons.append(&poweroff_btn);
+    power_dock.append(&power_icons);
+
+    let power_confirm = GtkBox::new(Orientation::Horizontal, 8);
+    power_confirm.add_css_class("juno-lock-power-confirm");
+    power_confirm.set_visible(false);
+    let power_prompt = Label::new(Some("Restart now?"));
+    power_prompt.add_css_class("juno-lock-power-prompt");
+    power_confirm.append(&power_prompt);
+    let power_cancel_btn = Button::with_label("Cancel");
+    power_cancel_btn.add_css_class("juno-lock-power-cancel");
+    power_confirm.append(&power_cancel_btn);
+    let power_ok_btn = Button::with_label("Restart");
+    power_ok_btn.add_css_class("juno-lock-power-ok");
+    power_confirm.append(&power_ok_btn);
+    power_dock.append(&power_confirm);
+
+    lock_scrim.append(&power_dock);
+
+    let pending_power: Rc<Cell<Option<PowerAction>>> = Rc::new(Cell::new(None));
+    let cancel_power_confirm = {
+        let pending = pending_power.clone();
+        let icons = power_icons.clone();
+        let confirm = power_confirm.clone();
+        let entry_ref = entry.clone();
+        Rc::new(move || {
+            pending.set(None);
+            confirm.set_visible(false);
+            icons.set_visible(true);
+            let _ = entry_ref.grab_focus();
+        })
+    };
+
+    let open_power_confirm = {
+        let pending = pending_power.clone();
+        let icons = power_icons.clone();
+        let confirm = power_confirm.clone();
+        let prompt = power_prompt.clone();
+        let ok_btn = power_ok_btn.clone();
+        let cancel_btn = power_cancel_btn.clone();
+        Rc::new(move |action: PowerAction| {
+            if mode == LockMode::PreviewBootOnly {
+                return;
+            }
+            pending.set(Some(action));
+            prompt.set_text(action.prompt());
+            ok_btn.set_label(action.confirm_label());
+            ok_btn.set_sensitive(true);
+            cancel_btn.set_sensitive(true);
+            icons.set_visible(false);
+            confirm.set_visible(true);
+            let _ = cancel_btn.grab_focus();
+        })
+    };
+
+    {
+        let open = open_power_confirm.clone();
+        restart_btn.connect_clicked(move |_| open(PowerAction::Reboot));
+    }
+    {
+        let open = open_power_confirm.clone();
+        poweroff_btn.connect_clicked(move |_| open(PowerAction::PowerOff));
+    }
+    {
+        let cancel = cancel_power_confirm.clone();
+        power_cancel_btn.connect_clicked(move |_| cancel());
+    }
+    {
+        let pending = pending_power.clone();
+        let prompt = power_prompt.clone();
+        let ok_btn = power_ok_btn.clone();
+        let cancel_btn = power_cancel_btn.clone();
+        let status = status_label.clone();
+        let cancel = cancel_power_confirm.clone();
+        power_ok_btn.connect_clicked(move |_| {
+            let Some(action) = pending.get() else {
+                return;
+            };
+            ok_btn.set_sensitive(false);
+            cancel_btn.set_sensitive(false);
+            prompt.set_text(action.progress_label());
+            // Execute allowlisted systemctl directly without unlocking or closing lock screen
+            if let Err(err) = execute_power_action(action) {
+                status.set_text(&err);
+                cancel();
+            }
+        });
+    }
+
+    // Esc cancels any open power confirmation while keeping KeyboardMode::Exclusive lock intact
+    {
+        let key_ctrl = EventControllerKey::new();
+        key_ctrl.set_propagation_phase(PropagationPhase::Capture);
+        let pending = pending_power.clone();
+        let cancel = cancel_power_confirm.clone();
+        key_ctrl.connect_key_pressed(move |_, keyval, _, _| {
+            if keyval == gtk4::gdk::Key::Escape {
+                if pending.get().is_some() {
+                    cancel();
+                }
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        window.add_controller(key_ctrl);
+    }
+
     root_overlay.add_overlay(&lock_scrim);
     window.set_child(Some(&root_overlay));
 
@@ -998,4 +1173,17 @@ fn main() {
         build_ui(a, mode, theme_cell.borrow().clone());
     });
     let _ = app.run_with_args::<&str>(&[]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_actions_use_exact_allowlisted_systemctl_argv() {
+        assert_eq!(PowerAction::Reboot.argv(), ["systemctl", "reboot"]);
+        assert_eq!(PowerAction::PowerOff.argv(), ["systemctl", "poweroff"]);
+        assert_eq!(PowerAction::Reboot.prompt(), "Restart now?");
+        assert_eq!(PowerAction::PowerOff.prompt(), "Power off now?");
+    }
 }

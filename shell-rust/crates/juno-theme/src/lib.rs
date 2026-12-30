@@ -859,6 +859,64 @@ button {{
     letter-spacing: 0.6px;
 }}
 
+.juno-lock-power-btn {{
+    background-color: transparent;
+    border: {bpx}px solid transparent;
+    border-radius: 10px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0px;
+    color: {lock_ink};
+    transition: {transition};
+}}
+
+.juno-lock-power-btn:hover,
+.juno-lock-power-btn:focus {{
+    background-color: {hover_tint};
+    border-color: {lock_border};
+}}
+
+.juno-lock-power-confirm {{
+    background-color: {lock_pill_bg};
+    border: {bpx}px solid {lock_border};
+    border-radius: 12px;
+    padding: 5px 8px 5px 12px;
+}}
+
+.juno-lock-power-prompt {{
+    color: {lock_ink};
+    font-size: 12px;
+    margin-end: 4px;
+}}
+
+.juno-lock-power-cancel {{
+    background-color: transparent;
+    border: {bpx}px solid {lock_border};
+    border-radius: 8px;
+    color: {lock_muted};
+    font-size: 11.5px;
+    padding: 3px 10px;
+    min-height: 26px;
+    transition: {transition};
+}}
+
+.juno-lock-power-cancel:hover {{
+    background-color: {hover_tint};
+    color: {lock_ink};
+}}
+
+.juno-lock-power-ok {{
+    background-color: {brand};
+    border: {bpx}px solid transparent;
+    border-radius: 8px;
+    color: {brand_ink};
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 10px;
+    min-height: 26px;
+    transition: {transition};
+}}
+
 .juno-separator {{
     background-color: {hairline};
     min-height: 1px;
@@ -878,6 +936,7 @@ popover > contents {{
         muted = theme.muted,
         accent = theme.accent,
         brand = theme.brand,
+        brand_ink = theme.brand_ink,
         glass_surface = glass_surface,
         glass_strong = glass_strong,
         card_surface = card_surface,

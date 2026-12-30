@@ -127,9 +127,9 @@ install_flatpak_zen() {
         log_dry "flatpak remote-add ${fp_scope} --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
         log_dry "flatpak install ${fp_scope} -y --noninteractive flathub ${ZEN_FLATPAK_ID}"
         if [[ "$fp_scope" == "--system" ]]; then
-            log_dry "flatpak override --system --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
+            log_dry "flatpak override --system --socket=wayland --filesystem=xdg-download --share=network --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
         fi
-        log_dry "(as ${TARGET_USER}) flatpak override --user --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
+        log_dry "(as ${TARGET_USER}) flatpak override --user --socket=wayland --filesystem=xdg-download --share=network --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 ${ZEN_FLATPAK_ID}"
         INSTALLED_DESKTOP="$ZEN_FLATPAK_DESKTOP"
         return 0
     fi
@@ -150,6 +150,8 @@ install_flatpak_zen() {
     if [[ "$fp_scope" == "--system" ]]; then
         flatpak override --system \
             --socket=wayland \
+            --filesystem=xdg-download \
+            --share=network \
             --env=MOZ_ENABLE_WAYLAND=1 \
             --env=MOZ_DBUS_REMOTE=1 \
             "$ZEN_FLATPAK_ID" || true
@@ -158,6 +160,8 @@ install_flatpak_zen() {
     # Best-effort per-user override so headless TTY/D-Bus issues never abort shim/MIME setup
     run_as_target_user flatpak override --user \
         --socket=wayland \
+        --filesystem=xdg-download \
+        --share=network \
         --env=MOZ_ENABLE_WAYLAND=1 \
         --env=MOZ_DBUS_REMOTE=1 \
         "$ZEN_FLATPAK_ID" || log_warn "User-level flatpak override skipped; system override active."
@@ -327,7 +331,7 @@ if command -v juno-zen-theme-sync >/dev/null 2>&1; then
 fi
 
 if command -v flatpak >/dev/null 2>&1 && flatpak info app.zen_browser.zen >/dev/null 2>&1; then
-    exec flatpak run --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 app.zen_browser.zen "$@"
+    exec flatpak run --socket=wayland --filesystem=xdg-download --share=network --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 app.zen_browser.zen "$@"
 fi
 if [[ -x /opt/zen-browser/zen ]]; then
     exec /opt/zen-browser/zen "$@"

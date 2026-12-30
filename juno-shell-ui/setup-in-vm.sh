@@ -74,6 +74,9 @@ APT_DEPS=(
     libgtk4-layer-shell0
     libwebkitgtk-6.0-4
     libpam0g
+    loupe
+    celluloid
+    mpv
 )
 
 if [[ "$SKIP_APT" -eq 0 ]]; then
@@ -106,6 +109,8 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     log_dry "Install /usr/local/bin/juno-devifer       -> ${SCRIPT_DIR}/host/juno_devifer.py"
     log_dry "Install /usr/local/bin/juno-game-mode     -> ${SCRIPT_DIR}/host/game_mode.py"
     log_dry "Install /usr/local/bin/juno-update        -> ${SCRIPT_DIR}/host/juno_update.py"
+    log_dry "Install /usr/local/bin/juno-pkg-install   -> ${SCRIPT_DIR}/host/juno_pkg_install.py"
+    log_dry "Install /usr/local/share/applications/juno-pkg-install.desktop and register MIME defaults (.deb, .flatpakref)"
     log_dry "Install optional daily user timer /usr/local/lib/systemd/user/juno-update-check.{service,timer}"
     log_dry "Install /usr/local/bin/juno-zen-theme-sync -> ${SCRIPT_DIR}/zen-theme-sync.py"
     log_dry "Install /usr/local/bin/juno-foot-theme-sync -> ${SCRIPT_DIR}/foot-theme-sync.py"
@@ -126,10 +131,10 @@ else
         log_info "Installed /usr/local/lib/juno/detect-hardware-profile.sh"
     fi
 
-    if [[ ! -f /usr/local/bin/juno-session-autostart ]] || ! grep -q 'juno-lock --lock' /usr/local/bin/juno-session-autostart 2>/dev/null; then
+    if [[ ! -f /usr/local/bin/juno-session-autostart ]] || ! grep -q 'xdg-desktop-portal-gtk.service' /usr/local/bin/juno-session-autostart 2>/dev/null; then
         cat > /usr/local/bin/juno-session-autostart <<'EOF'
 #!/usr/bin/env bash
-# Juno OS Wayland session autostart helper (portable USB HDD runtime profile + swayidle lock)
+# Juno OS Wayland session autostart helper (portable USB HDD runtime profile + portal GTK4 sync + swayidle lock)
 set -u
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
@@ -153,6 +158,36 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     # shellcheck disable=SC1091
     source /etc/juno/hardware-profile.env
     set +a
+fi
+
+# Propagate profile-aware GTK4 renderer vars to systemd --user & D-Bus activation bus
+# so Nautilus (Home) and xdg-desktop-portal-gtk render visibly on VirtualBox (Cairo software)
+# while keeping native hardware GPU rendering (ngl, no LIBGL_ALWAYS_SOFTWARE) on Victus & Celeron.
+export GTK_A11Y="none"
+if [[ "${JUNO_HARDWARE_PROFILE:-}" == "virtualbox" ]]; then
+    export GSK_RENDERER="cairo"
+    export LIBGL_ALWAYS_SOFTWARE="1"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user set-environment GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none >/dev/null 2>&1 || true
+        systemctl --user import-environment GSK_RENDERER LIBGL_ALWAYS_SOFTWARE GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd GSK_RENDERER LIBGL_ALWAYS_SOFTWARE GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user try-restart xdg-desktop-portal-gtk.service >/dev/null 2>&1 || true
+    fi
+else
+    export GSK_RENDERER="ngl"
+    unset LIBGL_ALWAYS_SOFTWARE
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user unset-environment LIBGL_ALWAYS_SOFTWARE >/dev/null 2>&1 || true
+        systemctl --user set-environment GSK_RENDERER=ngl GTK_A11Y=none >/dev/null 2>&1 || true
+        systemctl --user import-environment GSK_RENDERER GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd GSK_RENDERER GTK_A11Y >/dev/null 2>&1 || true
+    fi
 fi
 
 if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
@@ -216,7 +251,7 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
-[[ "\${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
 
 # Profile-aware GTK4 + WebKitGTK 6.0 Wayland layer-shell renderer defaults (ngl replaces removed old gl)
 case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
@@ -285,7 +320,7 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
-[[ "\${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
 
 case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
     virtualbox)
@@ -363,6 +398,24 @@ EOF
     chmod 0755 /usr/local/bin/juno-update
     log_info "Installed /usr/local/bin/juno-update"
 
+    cat > /usr/local/bin/juno-pkg-install <<EOF
+#!/usr/bin/env bash
+# Juno OS — Lightweight Click-to-Install Package Handler (.deb / .flatpakref)
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+exec /usr/bin/python3 -B "${SCRIPT_DIR}/host/juno_pkg_install.py" "\$@"
+EOF
+    chmod 0755 /usr/local/bin/juno-pkg-install
+    log_info "Installed /usr/local/bin/juno-pkg-install"
+
+    if [[ -f "${REPO_DIR}/os-base/xdg/juno-pkg-install.desktop" ]]; then
+        install -D -m 0644 "${REPO_DIR}/os-base/xdg/juno-pkg-install.desktop" /usr/local/share/applications/juno-pkg-install.desktop
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
+        fi
+        log_info "Installed /usr/local/share/applications/juno-pkg-install.desktop"
+    fi
+
     # Install optional lightweight daily user systemd timer (zero idle RAM)
     if [[ -f "${REPO_DIR}/os-base/systemd/juno-update-check.service" && -f "${REPO_DIR}/os-base/systemd/juno-update-check.timer" ]]; then
         install -D -m 0644 "${REPO_DIR}/os-base/systemd/juno-update-check.service" /usr/local/lib/systemd/user/juno-update-check.service
@@ -390,7 +443,7 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
-[[ "\${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
 
 case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
     virtualbox)
@@ -433,7 +486,7 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
-[[ "\${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
 
 case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
     virtualbox)
@@ -476,7 +529,7 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
-[[ "\${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
 
 case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
     virtualbox)
@@ -671,19 +724,109 @@ PY
             NIRI_UPDATED=1
             log_info "Added juno-shell-launch spawn-at-startup to ${NIRI_CFG}"
         fi
+        if ! grep -q 'Super+Shift+G' "$NIRI_CFG" 2>/dev/null; then
+            sed -i '/Super_L[[:space:]]*{/a\    Super+Shift+G { spawn "juno-game-mode" "toggle"; }' "$NIRI_CFG" 2>/dev/null || true
+            NIRI_UPDATED=1
+            log_info "Added Super+Shift+G Game Mode toggle shortcut to ${NIRI_CFG}"
+        fi
+        if grep -Eq '^[[:space:]]*Print[[:space:]]*\{[[:space:]]*spawn[[:space:]]+"grim"[[:space:]]*;[[:space:]]*\}' "$NIRI_CFG" 2>/dev/null; then
+            sed -i 's|^[[:space:]]*Print[[:space:]]*{[[:space:]]*spawn[[:space:]]\+"grim"[[:space:]]*;[[:space:]]*}|    Print { spawn "sh" "-c" "mkdir -p \\"$HOME/Pictures/Screenshots\\" \&\& grim \\"$HOME/Pictures/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png\\""; }|' "$NIRI_CFG" 2>/dev/null || true
+            NIRI_UPDATED=1
+            log_info "Updated Print screenshot binding in ${NIRI_CFG} to save timestamped PNGs in ~/Pictures/Screenshots"
+        fi
         if [[ "$NIRI_UPDATED" -eq 1 && "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
             chown "${TARGET_USER}:${TARGET_GROUP}" "$NIRI_CFG"
         fi
     fi
 
-    # 6. Auto-start niri-session on local tty1 login (never over SSH or tty2+; idempotent)
+    # 5b. Register default xdg-mime handlers for image/* (Loupe), video/* (Celluloid / mpv),
+    # and local .deb / .flatpakref packages (juno-pkg-install.desktop)
+    USER_MIMEAPPS="${TARGET_HOME}/.config/mimeapps.list"
+    IMG_DESKTOP="org.gnome.Loupe.desktop"
+    VID_DESKTOP="io.github.celluloid_player.Celluloid.desktop"
+    PKG_DESKTOP="juno-pkg-install.desktop"
+    if [[ ! -f "/usr/share/applications/${VID_DESKTOP}" && -f "/usr/share/applications/mpv.desktop" ]]; then
+        VID_DESKTOP="mpv.desktop"
+    fi
+    PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B - "$USER_MIMEAPPS" "$IMG_DESKTOP" "$VID_DESKTOP" "$PKG_DESKTOP" <<'PY' 2>/dev/null || true
+import configparser
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+img_app, vid_app, pkg_app = sys.argv[2], sys.argv[3], sys.argv[4]
+cp = configparser.ConfigParser(interpolation=None)
+cp.optionxform = str
+if path.is_file():
+    try:
+        cp.read(path, encoding="utf-8")
+    except Exception:
+        pass
+if "Default Applications" not in cp:
+    cp["Default Applications"] = {}
+sec = cp["Default Applications"]
+for m in ("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/svg+xml", "image/tiff", "image/avif"):
+    sec.setdefault(m, img_app)
+for m in ("video/mp4", "video/webm", "video/x-matroska", "video/quicktime", "video/x-msvideo", "video/ogg", "video/mpeg"):
+    sec.setdefault(m, vid_app)
+for m in ("application/vnd.debian.binary-package", "application/x-deb", "application/vnd.flatpak.ref"):
+    sec[m] = pkg_app
+with path.open("w", encoding="utf-8") as fh:
+    cp.write(fh, space_around_delimiters=False)
+PY
+    if [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
+        chown "${TARGET_USER}:${TARGET_GROUP}" "$USER_MIMEAPPS" 2>/dev/null || true
+    fi
+    if command -v xdg-mime >/dev/null 2>&1; then
+        for m in image/png image/jpeg image/webp image/gif video/mp4 video/webm video/x-matroska; do
+            app_id="$IMG_DESKTOP"
+            [[ "$m" == video/* ]] && app_id="$VID_DESKTOP"
+            if [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
+                su -s /bin/bash "$TARGET_USER" -c "xdg-mime default '${app_id}' '${m}'" >/dev/null 2>&1 || true
+            else
+                xdg-mime default "$app_id" "$m" >/dev/null 2>&1 || true
+            fi
+        done
+        for m in application/vnd.debian.binary-package application/x-deb application/vnd.flatpak.ref; do
+            if [[ "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
+                su -s /bin/bash "$TARGET_USER" -c "xdg-mime default '${PKG_DESKTOP}' '${m}'" >/dev/null 2>&1 || true
+            else
+                xdg-mime default "$PKG_DESKTOP" "$m" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+
+    # 6. Auto-start niri-session on local tty1 login (never over SSH, tty2+, or nested niri-session bash -l)
     ensure_tty1_niri_profile() {
         local pfile="$1"
         local powner="${2:-}"
         local marker="# >>> juno-tty1-niri-session >>>"
         mkdir -p "$(dirname "$pfile")"
         if [[ -f "$pfile" ]] && grep -Fq "$marker" "$pfile" 2>/dev/null; then
-            log_info "tty1 niri-session autostart already present in ${pfile}"
+            if grep -Fq "JUNO_NIRI_STARTING" "$pfile" 2>/dev/null; then
+                log_info "tty1 niri-session autostart (loop-guarded) already present in ${pfile}"
+                return 0
+            fi
+            local tmp_p="${pfile}.juno.tmp"
+            awk '
+                /^# >>> juno-tty1-niri-session >>>/ {
+                    print "# >>> juno-tty1-niri-session >>>"
+                    print "# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)"
+                    print "if [ -z \"${WAYLAND_DISPLAY:-}\" ] && [ -z \"${JUNO_NIRI_STARTING:-}\" ] && [ \"$(tty 2>/dev/null)\" = \"/dev/tty1\" ]; then"
+                    print "    export JUNO_NIRI_STARTING=1"
+                    print "    exec niri-session"
+                    print "fi"
+                    print "# <<< juno-tty1-niri-session <<<"
+                    skip=1
+                    next
+                }
+                /^# <<< juno-tty1-niri-session <<</ { skip=0; next }
+                !skip { print }
+            ' "$pfile" > "$tmp_p" && mv "$tmp_p" "$pfile"
+            if [[ -n "$powner" ]]; then
+                chown "$powner" "$pfile" 2>/dev/null || true
+            fi
+            log_info "Upgraded tty1 niri-session autostart block with JUNO_NIRI_STARTING guard in ${pfile}"
             return 0
         fi
         if [[ ! -f "$pfile" ]]; then
@@ -697,8 +840,9 @@ EOF
         cat >> "$pfile" <<'EOF'
 
 # >>> juno-tty1-niri-session >>>
-# Auto-start niri Wayland session strictly on local tty1 (never over SSH or tty2+)
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+    export JUNO_NIRI_STARTING=1
     exec niri-session
 fi
 # <<< juno-tty1-niri-session <<<

@@ -76,6 +76,8 @@ def parse_ipc_line(raw: str) -> tuple[str, dict[str, str]] | None:
         "open-settings",
         "pause-desktop",
         "resume-desktop",
+        "lock-reboot",
+        "lock-poweroff",
         "game-mode-enter",
         "game-mode-exit",
     ):

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Juno OS 1.0 — Phase 1 Base Provisioning Script (Debian 13.8 "Trixie" amd64)
 # Idempotent setup for:
-#   - niri Wayland compositor + seatd + PipeWire + BlueZ + NetworkManager + xdg-desktop-portal
+#   - niri Wayland compositor + seatd + PipeWire + BlueZ/OBEX + NetworkManager + xdg-desktop-portal
+#   - Lightweight USB storage (udisks2/gvfs/exFAT/FAT/NTFS), Android MTP (mtp-tools), Bluetooth OBEX (blueman/bluez-obexd)
 #   - Native Wayland env (/etc/environment.d/90-juno-wayland.conf)
 #   - Hardware profile detection (HP Victus Full / Intel Celeron Compact / VirtualBox)
 #   - udev Windows SSD isolation, sysctl vm.swappiness=10, zram (zstd), Timeshift rsync, fstab helper
@@ -18,6 +19,7 @@ OS_BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 ENV_SRC="${OS_BASE_DIR}/env/90-juno-wayland.conf"
 NIRI_SRC="${OS_BASE_DIR}/niri/config.kdl"
+PKG_INSTALL_DESKTOP_SRC="${OS_BASE_DIR}/xdg/juno-pkg-install.desktop"
 DETECT_SCRIPT="${SCRIPT_DIR}/detect-hardware-profile.sh"
 STORAGE_SCRIPT="${SCRIPT_DIR}/setup-storage-memory.sh"
 USER_DIRS_SCRIPT="${SCRIPT_DIR}/setup-user-dirs.sh"
@@ -25,6 +27,7 @@ UFW_SCRIPT="${OS_BASE_DIR}/ufw/setup-ufw.sh"
 ZEN_SCRIPT="${SCRIPT_DIR}/setup-zen-browser.sh"
 
 DRY_RUN=0
+CHECK_DEPS=0
 TARGET_USER=""
 ALLOW_SSH=0
 FORCE_PROFILE=""
@@ -47,6 +50,7 @@ Usage: provision-base.sh [OPTIONS]
 
 Options:
   --dry-run                         Print all actions without modifying the system
+  --check-deps                      Verify USB storage, MTP, and Bluetooth OBEX tools (udisksctl, bluetoothctl, obexd)
   --target-user <user>              Non-root user account to configure (default: $SUDO_USER or $USER)
   --allow-ssh                       Allow rate-limited SSH through ufw
   --force-profile <profile>         Override hardware detection (full_victus|celeron_compact|virtualbox)
@@ -64,6 +68,10 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)
             DRY_RUN=1
+            shift
+            ;;
+        --check-deps)
+            CHECK_DEPS=1
             shift
             ;;
         --target-user)
@@ -159,6 +167,17 @@ TARGET_USER="$(resolve_target_user)"
 TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
 TARGET_GROUP="$(id -gn "$TARGET_USER" 2>/dev/null || printf '%s' "$TARGET_USER")"
 
+if [[ "$CHECK_DEPS" -eq 1 ]]; then
+    VERIFY_SCRIPT="${SCRIPT_DIR}/verify-phase1.sh"
+    if [[ ! -f "$VERIFY_SCRIPT" ]]; then
+        log_err "Missing verification script: ${VERIFY_SCRIPT}"
+        exit 1
+    fi
+    CHECK_ARGS=(--check-deps --target-user "$TARGET_USER")
+    [[ "$DRY_RUN" -eq 1 ]] && CHECK_ARGS+=(--dry-run)
+    exec bash "$VERIFY_SCRIPT" "${CHECK_ARGS[@]}"
+fi
+
 if [[ "$DRY_RUN" -eq 0 && "$(id -u)" -ne 0 ]]; then
     log_err "provision-base.sh must be run as root (sudo bash os-base/scripts/provision-base.sh) or pass --dry-run"
     exit 1
@@ -187,6 +206,8 @@ CORE_PACKAGES=(
     libspa-0.2-bluetooth
     network-manager
     bluez
+    bluez-obexd
+    blueman
     xdg-desktop-portal
     xdg-desktop-portal-gtk
     xdg-utils
@@ -197,6 +218,12 @@ CORE_PACKAGES=(
     swayidle
     wl-clipboard
     udisks2
+    gvfs-backends
+    gvfs-fuse
+    exfatprogs
+    dosfstools
+    ntfs-3g
+    mtp-tools
     polkitd
     ufw
     systemd-zram-generator
@@ -204,6 +231,9 @@ CORE_PACKAGES=(
     rsync
     flatpak
     foot
+    loupe
+    celluloid
+    mpv
     curl
     ca-certificates
     xz-utils
@@ -356,20 +386,26 @@ configure_services_and_groups() {
     # /dev/input/event* directly; seatd brokers Wayland input access securely.
     local groups=(_seatd seat video render audio netdev)
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        log_dry "systemctl enable --now seatd NetworkManager bluetooth"
+        log_dry "systemctl enable --now seatd NetworkManager bluetooth udisks2"
         log_dry "Add ${TARGET_USER} to existing groups among: ${groups[*]}"
-        log_dry "systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service"
+        log_dry "systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service obex.service"
         return 0
     fi
 
     if [[ -d /run/systemd/system ]]; then
-        for svc in seatd NetworkManager bluetooth; do
+        for svc in seatd NetworkManager bluetooth udisks2; do
             if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
-                systemctl enable --now "${svc}.service" || log_warn "Could not start ${svc}.service right now."
+                # udisks2.service is D-Bus/static on Debian; fall back cleanly to start when enable is static
+                systemctl enable --now "${svc}.service" 2>/dev/null || \
+                    systemctl start "${svc}.service" 2>/dev/null || \
+                    log_warn "Could not enable/start ${svc}.service right now."
             fi
         done
-        # Enable PipeWire user sockets globally so every login session gets audio
+        # Enable PipeWire user sockets and bluez-obexd obex.service globally for automatic audio & Bluetooth file transfer
         systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service || true
+        if [[ -f /usr/lib/systemd/user/obex.service ]] || systemctl --global list-unit-files obex.service >/dev/null 2>&1; then
+            systemctl --global enable obex.service 2>/dev/null || true
+        fi
     fi
 
     if [[ "$TARGET_USER" != "root" ]] && id "$TARGET_USER" >/dev/null 2>&1; then
@@ -457,6 +493,36 @@ elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set +a
 fi
 
+# 1b. Export profile-aware GTK4 renderer vars to systemd --user & D-Bus activation bus
+# so Nautilus (Home) and xdg-desktop-portal-gtk render visibly on VirtualBox (Cairo software)
+# while staying hardware-accelerated (ngl, zero LIBGL_ALWAYS_SOFTWARE) on Victus & Celeron.
+export GTK_A11Y="none"
+if [[ "${JUNO_HARDWARE_PROFILE:-}" == "virtualbox" ]]; then
+    export GSK_RENDERER="cairo"
+    export LIBGL_ALWAYS_SOFTWARE="1"
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user set-environment GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none >/dev/null 2>&1 || true
+        systemctl --user import-environment GSK_RENDERER LIBGL_ALWAYS_SOFTWARE GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd GSK_RENDERER LIBGL_ALWAYS_SOFTWARE GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user try-restart xdg-desktop-portal-gtk.service >/dev/null 2>&1 || true
+    fi
+else
+    export GSK_RENDERER="ngl"
+    unset LIBGL_ALWAYS_SOFTWARE
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user unset-environment LIBGL_ALWAYS_SOFTWARE >/dev/null 2>&1 || true
+        systemctl --user set-environment GSK_RENDERER=ngl GTK_A11Y=none >/dev/null 2>&1 || true
+        systemctl --user import-environment GSK_RENDERER GTK_A11Y >/dev/null 2>&1 || true
+    fi
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd GSK_RENDERER GTK_A11Y >/dev/null 2>&1 || true
+    fi
+fi
+
 # 2. Clipboard history watcher (Phase 1+)
 if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
     wl-paste --watch cliphist store >/dev/null 2>&1 &
@@ -521,7 +587,31 @@ ensure_tty1_niri_autostart() {
 
     mkdir -p "$(dirname "$target_file")"
     if [[ -f "$target_file" ]] && grep -Fq "$marker_begin" "$target_file" 2>/dev/null; then
-        log_info "tty1 niri-session autostart already present in ${target_file}"
+        if grep -Fq "JUNO_NIRI_STARTING" "$target_file" 2>/dev/null; then
+            log_info "tty1 niri-session autostart (loop-guarded) already present in ${target_file}"
+            return 0
+        fi
+        # Upgrade legacy unguarded block in-place so niri-session's internal `bash -l` never loops on tty1
+        local tmp_prof="${target_file}.juno.tmp"
+        awk '
+            /^# >>> juno-tty1-niri-session >>>/ {
+                print "# >>> juno-tty1-niri-session >>>"
+                print "# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)"
+                print "if [ -z \"${WAYLAND_DISPLAY:-}\" ] && [ -z \"${JUNO_NIRI_STARTING:-}\" ] && [ \"$(tty 2>/dev/null)\" = \"/dev/tty1\" ]; then"
+                print "    export JUNO_NIRI_STARTING=1"
+                print "    exec niri-session"
+                print "fi"
+                print "# <<< juno-tty1-niri-session <<<"
+                skip=1
+                next
+            }
+            /^# <<< juno-tty1-niri-session <<</ { skip=0; next }
+            !skip { print }
+        ' "$target_file" > "$tmp_prof" && mv "$tmp_prof" "$target_file"
+        if [[ -n "$owner_spec" ]]; then
+            chown "$owner_spec" "$target_file" 2>/dev/null || true
+        fi
+        log_info "Upgraded tty1 niri-session autostart block with JUNO_NIRI_STARTING guard in ${target_file}"
         return 0
     fi
 
@@ -537,8 +627,9 @@ EOF
     cat >> "$target_file" <<'EOF'
 
 # >>> juno-tty1-niri-session >>>
-# Auto-start niri Wayland session strictly on local tty1 (never over SSH or tty2+)
-if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+    export JUNO_NIRI_STARTING=1
     exec niri-session
 fi
 # <<< juno-tty1-niri-session <<<
@@ -585,6 +676,172 @@ configure_windows_safe_clock() {
     fi
 }
 
+configure_default_media_mime_handlers() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "Register default xdg-mime handlers for image/* (org.gnome.Loupe.desktop) and video/* (io.github.celluloid_player.Celluloid.desktop / mpv.desktop)"
+        return 0
+    fi
+
+    local img_desktop="org.gnome.Loupe.desktop"
+    local vid_desktop="io.github.celluloid_player.Celluloid.desktop"
+    if [[ ! -f "/usr/share/applications/${vid_desktop}" && -f "/usr/share/applications/mpv.desktop" ]]; then
+        vid_desktop="mpv.desktop"
+    fi
+
+    local image_mimes=(
+        image/png
+        image/jpeg
+        image/webp
+        image/gif
+        image/bmp
+        image/svg+xml
+        image/tiff
+        image/avif
+    )
+    local video_mimes=(
+        video/mp4
+        video/webm
+        video/x-matroska
+        video/quicktime
+        video/x-msvideo
+        video/ogg
+        video/mpeg
+    )
+
+    local user_mimeapps="${TARGET_HOME}/.config/mimeapps.list"
+    mkdir -p "${TARGET_HOME}/.config"
+    /usr/bin/python3 - "$user_mimeapps" "$img_desktop" "$vid_desktop" "${image_mimes[*]}" "${video_mimes[*]}" <<'PY' 2>/dev/null || true
+import configparser
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+img_app, vid_app = sys.argv[2], sys.argv[3]
+img_mimes = sys.argv[4].split()
+vid_mimes = sys.argv[5].split()
+
+cp = configparser.ConfigParser(interpolation=None)
+cp.optionxform = str
+if path.is_file():
+    try:
+        cp.read(path, encoding="utf-8")
+    except Exception:
+        pass
+if "Default Applications" not in cp:
+    cp["Default Applications"] = {}
+sec = cp["Default Applications"]
+for m in img_mimes:
+    sec.setdefault(m, img_app)
+for m in vid_mimes:
+    sec.setdefault(m, vid_app)
+with path.open("w", encoding="utf-8") as fh:
+    cp.write(fh, space_around_delimiters=False)
+PY
+
+    if [[ "$TARGET_USER" != "root" ]]; then
+        chown "${TARGET_USER}:${TARGET_GROUP}" "$user_mimeapps" 2>/dev/null || true
+    fi
+
+    if command -v xdg-mime >/dev/null 2>&1; then
+        for m in "${image_mimes[@]}"; do
+            if [[ "$TARGET_USER" != "root" ]]; then
+                su -s /bin/bash "$TARGET_USER" -c "xdg-mime default '${img_desktop}' '${m}'" >/dev/null 2>&1 || true
+            else
+                xdg-mime default "$img_desktop" "$m" >/dev/null 2>&1 || true
+            fi
+        done
+        for m in "${video_mimes[@]}"; do
+            if [[ "$TARGET_USER" != "root" ]]; then
+                su -s /bin/bash "$TARGET_USER" -c "xdg-mime default '${vid_desktop}' '${m}'" >/dev/null 2>&1 || true
+            else
+                xdg-mime default "$vid_desktop" "$m" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+    log_info "Registered default xdg-mime handlers (${img_desktop} for image/*, ${vid_desktop} for video/*)"
+}
+
+configure_package_installer_mime_handler() {
+    local pkg_desktop="juno-pkg-install.desktop"
+    local pkg_mimes=(
+        application/vnd.debian.binary-package
+        application/x-deb
+        application/vnd.flatpak.ref
+    )
+
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "Install ${PKG_INSTALL_DESKTOP_SRC} -> /usr/local/share/applications/${pkg_desktop}"
+        log_dry "Install /usr/local/bin/juno-pkg-install (if juno-shell-ui/host/juno_pkg_install.py is present)"
+        log_dry "Register xdg-mime default ${pkg_desktop} for ${pkg_mimes[*]} and update ~/.config/mimeapps.list"
+        return 0
+    fi
+
+    local repo_root
+    repo_root="$(cd "${OS_BASE_DIR}/.." && pwd)"
+    local pkg_host_py="${repo_root}/juno-shell-ui/host/juno_pkg_install.py"
+    if [[ -f "$pkg_host_py" && ! -e /usr/local/bin/juno-pkg-install ]]; then
+        cat > /usr/local/bin/juno-pkg-install <<EOF
+#!/usr/bin/env bash
+# Juno OS — Lightweight Click-to-Install Package Handler (.deb / .flatpakref)
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+exec /usr/bin/python3 -B "${pkg_host_py}" "\$@"
+EOF
+        chmod 0755 /usr/local/bin/juno-pkg-install
+        log_info "Installed /usr/local/bin/juno-pkg-install"
+    fi
+
+    if [[ -f "$PKG_INSTALL_DESKTOP_SRC" ]]; then
+        install -D -m 0644 "$PKG_INSTALL_DESKTOP_SRC" "/usr/local/share/applications/${pkg_desktop}"
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
+        fi
+        log_info "Installed /usr/local/share/applications/${pkg_desktop}"
+    fi
+
+    local user_mimeapps="${TARGET_HOME}/.config/mimeapps.list"
+    mkdir -p "${TARGET_HOME}/.config"
+    /usr/bin/python3 - "$user_mimeapps" "$pkg_desktop" "${pkg_mimes[*]}" <<'PY' 2>/dev/null || true
+import configparser
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+pkg_app = sys.argv[2]
+pkg_mimes = sys.argv[3].split()
+
+cp = configparser.ConfigParser(interpolation=None)
+cp.optionxform = str
+if path.is_file():
+    try:
+        cp.read(path, encoding="utf-8")
+    except Exception:
+        pass
+if "Default Applications" not in cp:
+    cp["Default Applications"] = {}
+sec = cp["Default Applications"]
+for m in pkg_mimes:
+    sec[m] = pkg_app
+with path.open("w", encoding="utf-8") as fh:
+    cp.write(fh, space_around_delimiters=False)
+PY
+
+    if [[ "$TARGET_USER" != "root" ]]; then
+        chown "${TARGET_USER}:${TARGET_GROUP}" "$user_mimeapps" 2>/dev/null || true
+    fi
+
+    if command -v xdg-mime >/dev/null 2>&1; then
+        for m in "${pkg_mimes[@]}"; do
+            if [[ "$TARGET_USER" != "root" ]]; then
+                su -s /bin/bash "$TARGET_USER" -c "xdg-mime default '${pkg_desktop}' '${m}'" >/dev/null 2>&1 || true
+            else
+                xdg-mime default "$pkg_desktop" "$m" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+    log_info "Registered default xdg-mime handler (${pkg_desktop} for .deb and .flatpakref)"
+}
+
 # Execute provisioning steps
 install_apt_packages
 install_niri
@@ -592,6 +849,8 @@ ensure_niri_service_paths
 configure_services_and_groups
 install_wayland_env_and_shims
 install_niri_config
+configure_default_media_mime_handlers
+configure_package_installer_mime_handler
 ensure_tty1_niri_autostart "${TARGET_HOME}/.bash_profile" "$([[ "$TARGET_USER" != "root" ]] && printf '%s:%s' "$TARGET_USER" "$TARGET_GROUP" || true)"
 ensure_tty1_niri_autostart "/etc/skel/.bash_profile"
 configure_windows_safe_clock

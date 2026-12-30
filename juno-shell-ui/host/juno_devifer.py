@@ -227,10 +227,10 @@ def main(argv: list[str] | None = None) -> int:
         if action == "testNotify":
             sel = _find_project(state_box["selected_id"])
             name = sel["name"] if sel else "workspace"
-            title = str(data.get("title", "")).strip() or f"Devifer · {name}"
-            body = str(data.get("body", "")).strip() or f"Reminder check for project '{name}'."
+            title = str(data.get("title", "")).strip() or f"Reminder: {name}"
+            body = str(data.get("body", "")).strip() or "Devifer reminder"
             trigger_os_notification(title, body, "normal")
-            push_state(ctx, toast="Sent desktop notification")
+            push_state(ctx, toast="Reminder sent")
             return
 
         if action == "setDefaultEditor":

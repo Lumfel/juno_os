@@ -236,7 +236,8 @@ class TestWebSurfacesVisualParityAndGuardrails(unittest.TestCase):
             sh = raw.decode("utf-8")
             for tok in (
                 "# >>> juno-tty1-niri-session >>>",
-                'if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then',
+                'if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then',
+                "export JUNO_NIRI_STARTING=1",
                 "exec niri-session",
                 "/etc/skel/.bash_profile",
                 "timedatectl set-local-rtc 1 --adjust-system-clock",
@@ -258,14 +259,14 @@ class TestWebSurfacesVisualParityAndGuardrails(unittest.TestCase):
         cp = (WEB_DIR / "control-panel.html").read_text(encoding="utf-8")
         # Regression check for stray text bug visible in prototype screenshot
         self.assertNotIn('> title="Cycle Battery Power Mode">', cp)
-        self.assertIn('id="gTilePower" title="Open Power Management in General Settings"', cp)
+        self.assertIn('id="gTilePower" title="Power"', cp)
         self.assertIn("1.618fr", cp)
         self.assertIn("Original (Right)", cp)
         self.assertIn("Central", cp)
         self.assertIn("Top Center", cp)
         self.assertIn("__junoPanelPrepareIn", cp)
         self.assertIn("Power Management", cp)
-        self.assertIn("Display Idle / Sleep Timeout", cp)
+        self.assertIn("Screen off after", cp)
         self.assertIn("Snooze 5m", cp)
         # Seamless 200%-wide SVG waves, overflow/isolation without redundant software clip-path,
         # fixed steady panel height (no mid-transition setPanelExtraHeight), zero JS rAF, zero backdrop-filter
@@ -467,7 +468,7 @@ class TestJunoTerminalAndFootSync(unittest.TestCase):
         engine_js = (WEB_DIR / "shared" / "juno-term-engine.js").read_text(encoding="utf-8")
         self.assertNotIn("backdrop-filter:", term_html)
         self.assertNotIn("term-footer", term_html)
-        self.assertIn("? Guide", term_html)
+        self.assertIn(">Guide</button>", term_html)
         self.assertIn("JunoTermEngine", term_html)
         self.assertIn("copyClipboard", term_html)
         self.assertIn("requestPaste", term_html)
@@ -563,7 +564,7 @@ class TestJunoTaskManagerAndFloatingChrome(unittest.TestCase):
         mon = (WEB_DIR / "monitor.html").read_text(encoding="utf-8")
         self.assertNotIn("backdrop-filter:", mon)
         self.assertNotIn("requestAnimationFrame(", mon)
-        for label in ("Processes", "Performance", "Startup Apps", "Services", "Send SIGTERM", "Memory &amp; zram".replace("&amp;", "&")):
+        for label in ("Processes", "Performance", "Startup Apps", "Services", "End task", "Memory"):
             self.assertIn(label, mon)
 
 
@@ -1362,10 +1363,79 @@ class Test24hCycleAndOpticalRefraction(unittest.TestCase):
             self.assertEqual(fe_v["wallpaperMode"], "cycle_24h")
             self.assertTrue(fe_v["refractionEnabled"])
 
-            # Celeron Compact automatically disables canvas refraction in frontend dict
-            st_c = load_shell_state(shell_toml, boot_toml, hw_celeron)
-            self.assertTrue(st_c.is_compact)
-            self.assertFalse(st_c.to_frontend_dict()["refractionEnabled"])
+            # Strict Celeron Compact exclusion: refraction and Glass Dynamic blur are ALWAYS disabled on celeron_compact
+            empty_shell_toml = base / "shell-default-celeron.toml"
+            st_c_default = load_shell_state(empty_shell_toml, boot_toml, hw_celeron)
+            self.assertTrue(st_c_default.is_compact)
+            self.assertFalse(st_c_default.to_frontend_dict()["refractionEnabled"])
+
+            st_c_forced_off = load_shell_state(shell_toml, boot_toml, hw_celeron)
+            self.assertTrue(st_c_forced_off.is_compact)
+            self.assertFalse(st_c_forced_off.to_frontend_dict()["refractionEnabled"])
+
+            # Selecting `glass_dynamic` + `glass_blur` persists & clamps cleanly on full_victus / virtualbox
+            # and strictly disables blur & refraction on celeron_compact
+            save_shell_updates(
+                {"theme": "glass_dynamic", "refractionEnabled": True, "glassBlur": 22},
+                shell_path=shell_toml,
+                boot_path=boot_toml,
+                sync_bridge=False,
+                sync_zen=False,
+            )
+            raw_after = shell_toml.read_text(encoding="utf-8")
+            self.assertIn('theme = "glass_dynamic"', raw_after)
+            self.assertIn("glass_blur = 22", raw_after)
+
+            st_v_gd = load_shell_state(shell_toml, boot_toml, hw_victus)
+            self.assertEqual(st_v_gd.theme, "glass_dynamic")
+            self.assertEqual(st_v_gd.glass_blur, 22)
+            self.assertEqual(st_v_gd.to_frontend_dict()["glassBlur"], 22)
+            self.assertTrue(st_v_gd.to_frontend_dict()["isGlassDynamic"])
+            self.assertTrue(st_v_gd.to_frontend_dict()["refractionEnabled"])
+
+            # Clamping bounds: < 0 clamps to 0, > 28 clamps to 28, default when unset is 14
+            self.assertEqual(load_shell_state(empty_shell_toml, boot_toml, hw_victus).glass_blur, 14)
+            save_shell_updates(
+                {"glassBlur": 99},
+                shell_path=shell_toml,
+                boot_path=boot_toml,
+                sync_bridge=False,
+                sync_zen=False,
+            )
+            self.assertEqual(load_shell_state(shell_toml, boot_toml, hw_victus).glass_blur, 28)
+            save_shell_updates(
+                {"glassBlur": -5},
+                shell_path=shell_toml,
+                boot_path=boot_toml,
+                sync_bridge=False,
+                sync_zen=False,
+            )
+            self.assertEqual(load_shell_state(shell_toml, boot_toml, hw_victus).glass_blur, 0)
+            save_shell_updates(
+                {"glassBlur": 18},
+                shell_path=shell_toml,
+                boot_path=boot_toml,
+                sync_bridge=False,
+                sync_zen=False,
+            )
+
+            hw_vbox = base / "hw-vbox.toml"
+            hw_vbox.write_text('[detected]\nprofile = "virtualbox"\n', encoding="utf-8")
+            st_vb_gd = load_shell_state(shell_toml, boot_toml, hw_vbox)
+            self.assertEqual(st_vb_gd.theme, "glass_dynamic")
+            self.assertEqual(st_vb_gd.glass_blur, 18)
+            self.assertTrue(st_vb_gd.to_frontend_dict()["isGlassDynamic"])
+
+            st_c_gd = load_shell_state(shell_toml, boot_toml, hw_celeron)
+            self.assertTrue(st_c_gd.is_compact)
+            self.assertEqual(st_c_gd.theme, "sill")
+            self.assertEqual(st_c_gd.glass_blur, 0)
+            self.assertEqual(st_c_gd.to_frontend_dict()["glassBlur"], 0)
+            self.assertFalse(st_c_gd.to_frontend_dict()["isGlassDynamic"])
+            self.assertFalse(st_c_gd.to_frontend_dict()["refractionEnabled"])
+            # All 10 canonical Juno themes remain untouched
+            self.assertEqual(len(VALID_THEMES), 10)
+            self.assertNotIn("glass_dynamic", VALID_THEMES)
 
     def test_optics_js_and_surfaces_have_zero_backdrop_filter_zero_raf_and_zero_bundled_paintings(self) -> None:
         optics_js = (WEB_DIR / "shared" / "optics.js").read_text(encoding="utf-8")
@@ -1387,9 +1457,9 @@ class Test24hCycleAndOpticalRefraction(unittest.TestCase):
 
         cp = (WEB_DIR / "control-panel.html").read_text(encoding="utf-8")
         self.assertIn("24h Cycle", cp)
-        self.assertIn("Liquid Glass Optics", cp)
-        self.assertIn("Prism Fringe", cp)
-        self.assertIn("Caustic Rim", cp)
+        self.assertIn('class="set-sec-head">Glass</div>', cp)
+        self.assertIn("Edge glow", cp)
+        self.assertIn("Rim light", cp)
 
         desk = (WEB_DIR / "desktop.html").read_text(encoding="utf-8")
         self.assertIn("cycle_24h", desk)
@@ -1401,7 +1471,7 @@ class Test24hCycleAndOpticalRefraction(unittest.TestCase):
         # Grouped hairline layout primitives & General Settings sections
         for tok in (
             'class="set-sec-head">Power Management</div>',
-            'class="set-sec-head">Display &amp; Sleep</div>',
+            'class="set-sec-head">Display</div>',
             'class="set-sec-head">System</div>',
             'class="set-group"',
             'class="set-row-item"',
@@ -1429,11 +1499,54 @@ class Test24hCycleAndOpticalRefraction(unittest.TestCase):
         from host import niri_windows
 
         cp = (WEB_DIR / "control-panel.html").read_text(encoding="utf-8")
-        # 1. Battery ring shows clean percentage + charging-only monochrome bolt (zero redundant BATTERY / On Battery labels)
+        # 1. Battery ring shows ONLY clean centered percentage (zero lightning bolt, zero redundant labels)
         self.assertNotIn('<div class="g-power-lbl">BATTERY</div>', cp)
         self.assertNotIn('id="gPowerStatus"', cp)
+        self.assertNotIn('id="gPowerBolt"', cp)
         self.assertIn('id="gPowerPct"', cp)
-        self.assertIn('id="gPowerBolt"', cp)
+
+        # 1b. Glass Dynamic UI, Blur slider (0..28px), Celeron Compact gating, filename ellipsis,
+        # overlay clock dimming, Apps Pop-out auto-contrast, mediaPickerModal solid surface, and 48px lock logo
+        self.assertIn('data-t="glass_dynamic"', cp)
+        self.assertIn("Glass Dynamic", cp)
+        self.assertIn("Off in Compact", cp)
+        self.assertIn('id="slOptBlur"', cp)
+        self.assertIn('min="0" max="28"', cp)
+        self.assertIn("media-picker-open", cp)
+        self.assertIn("rgba(242, 246, 252, 0.97)", cp)
+        self.assertIn("rgba(14, 18, 34, 0.97)", cp)
+        self.assertIn("text-overflow: ellipsis;", cp)
+        self.assertIn("white-space: nowrap;", cp)
+
+        themes_js = (WEB_DIR / "shared" / "themes.js").read_text(encoding="utf-8")
+        self.assertIn("junoApplyGlassDynamic", themes_js)
+        self.assertIn("glass_dynamic", themes_js)
+
+        optics_js = (WEB_DIR / "shared" / "optics.js").read_text(encoding="utf-8")
+        self.assertIn("gaussianLikeBlurRgba", optics_js)
+        self.assertIn("junoRegionForAppsPopover", optics_js)
+        self.assertIn("onRegionLuminance", optics_js)
+
+        glass_css = (WEB_DIR / "shared" / "glass.css").read_text(encoding="utf-8")
+        self.assertIn("body.theme-glass-dynamic", glass_css)
+
+        apps_html = (WEB_DIR / "apps-popover.html").read_text(encoding="utf-8")
+        self.assertIn("shared/optics.js", apps_html)
+        self.assertIn("appsOpticsCanvas", apps_html)
+        self.assertIn("junoApplyWallpaperContrast", apps_html)
+        self.assertIn("junoApplyGlassDynamic", apps_html)
+        self.assertNotIn("backdrop-filter:", apps_html)
+
+        desk_html = (WEB_DIR / "desktop.html").read_text(encoding="utf-8")
+        self.assertIn("__junoSetClockOverlayDim", desk_html)
+        self.assertIn("overlay-dim", desk_html)
+
+        shell_py = (UI_ROOT / "host" / "juno_shell_ui.py").read_text(encoding="utf-8")
+        self.assertIn('("dock", "panel", "search", "apps")', shell_py)
+        self.assertIn("_sync_desktop_clock_dim", shell_py)
+
+        lock_html = (WEB_DIR / "lock.html").read_text(encoding="utf-8")
+        self.assertIn("window.junoClamPearlSvg(48)", lock_html)
         # 2. Timer presets + Start/Reset grid rows prevent bottom clipping; live countdown helpers exist
         self.assertIn('class="timer-presets"', cp)
         self.assertIn("function computeAlarmRemainingMs(", cp)
@@ -1564,6 +1677,167 @@ class Test24hCycleAndOpticalRefraction(unittest.TestCase):
             self.assertIn(["set-window-width", "--id", "21", "840"], dispatched)
             self.assertIn(["set-window-height", "--id", "21", "520"], dispatched)
             self.assertIn(["center-window", "--id", "21"], dispatched)
+
+
+class TestVirtualBoxVsNativeAppAndPortalEnvironment(unittest.TestCase):
+    def test_virtualbox_vs_native_child_app_and_portal_env_propagation(self) -> None:
+        from unittest import mock
+        from host.config import build_child_app_env
+        from host import system_bridge
+
+        base_shell_env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "WAYLAND_DISPLAY": "wayland-1",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "LD_PRELOAD": "/usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0",
+            "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+            "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vbox_env_file = Path(tmp) / "vbox-hw.env"
+            vbox_env_file.write_text(
+                'JUNO_HARDWARE_PROFILE="virtualbox"\nJUNO_DEFAULT_EDITION="celeron_compact"\n',
+                encoding="utf-8",
+            )
+            victus_env_file = Path(tmp) / "victus-hw.env"
+            victus_env_file.write_text(
+                'JUNO_HARDWARE_PROFILE="full_victus"\nJUNO_DEFAULT_EDITION="full_victus"\n',
+                encoding="utf-8",
+            )
+            celeron_env_file = Path(tmp) / "celeron-hw.env"
+            celeron_env_file.write_text(
+                'JUNO_HARDWARE_PROFILE="celeron_compact"\nJUNO_DEFAULT_EDITION="celeron_compact"\n',
+                encoding="utf-8",
+            )
+
+            # 1. VirtualBox child app environment (Nautilus / Home / GTK4 apps):
+            # MUST export GSK_RENDERER=cairo, LIBGL_ALWAYS_SOFTWARE=1, GTK_A11Y=none, without LD_PRELOAD or WEBKIT_DISABLE_*
+            vbox_child = build_child_app_env(base_shell_env, env_paths=[vbox_env_file])
+            self.assertEqual(vbox_child["GSK_RENDERER"], "cairo")
+            self.assertEqual(vbox_child["LIBGL_ALWAYS_SOFTWARE"], "1")
+            self.assertEqual(vbox_child["GTK_A11Y"], "none")
+            self.assertNotIn("LD_PRELOAD", vbox_child)
+            self.assertNotIn("WEBKIT_DISABLE_DMABUF_RENDERER", vbox_child)
+            self.assertNotIn("WEBKIT_DISABLE_COMPOSITING_MODE", vbox_child)
+
+            # 2. Native hardware GPU profiles (`full_victus` & `celeron_compact`):
+            # MUST export GSK_RENDERER=ngl, GTK_A11Y=none, and MUST NOT set LIBGL_ALWAYS_SOFTWARE
+            polluted_from_vm = dict(base_shell_env, LIBGL_ALWAYS_SOFTWARE="1", GSK_RENDERER="cairo")
+            for hw_file in (victus_env_file, celeron_env_file):
+                native_child = build_child_app_env(polluted_from_vm, env_paths=[hw_file])
+                self.assertEqual(native_child["GSK_RENDERER"], "ngl")
+                self.assertEqual(native_child["GTK_A11Y"], "none")
+                self.assertNotIn("LIBGL_ALWAYS_SOFTWARE", native_child)
+                self.assertNotIn("LD_PRELOAD", native_child)
+
+            # 3. Verify `_spawn_detached(["nautilus", ...])` forwards VirtualBox cairo+software GL env
+            class FakeProc:
+                def poll(self) -> int | None:
+                    return 0
+
+                def wait(self) -> int:
+                    return 0
+
+            spawned_env: dict[str, str] = {}
+
+            def _capture_popen(_argv, **kwargs):
+                spawned_env.update(kwargs.get("env", {}))
+                return FakeProc()
+
+            rt_dir = Path(tmp) / "run_vbox"
+            (rt_dir / "juno").mkdir(parents=True)
+            (rt_dir / "juno" / "hardware-profile.env").write_text(
+                'JUNO_HARDWARE_PROFILE="virtualbox"\n', encoding="utf-8"
+            )
+            vbox_runtime_base = dict(base_shell_env, XDG_RUNTIME_DIR=str(rt_dir))
+            with mock.patch("shutil.which", return_value="/usr/bin/nautilus"), mock.patch(
+                "subprocess.Popen", side_effect=_capture_popen
+            ):
+                self.assertTrue(
+                    system_bridge._spawn_detached(["nautilus", "/home/lumineye"], base_env=vbox_runtime_base)
+                )
+                self.assertEqual(spawned_env["GSK_RENDERER"], "cairo")
+                self.assertEqual(spawned_env["LIBGL_ALWAYS_SOFTWARE"], "1")
+                self.assertEqual(spawned_env["GTK_A11Y"], "none")
+                self.assertNotIn("LD_PRELOAD", spawned_env)
+                system_bridge._reap_spawned_children()
+
+        # 4. Verify `systemd --user` + D-Bus + `xdg-desktop-portal-gtk.service` activation plan
+        vbox_cmds: list[list[str]] = []
+        vbox_envs: list[dict[str, str]] = []
+        vbox_plan = system_bridge.sync_session_activation_env(
+            "virtualbox",
+            run_fn=lambda argv, env: (vbox_cmds.append(argv) or vbox_envs.append(dict(env)) or 0),
+        )
+        self.assertEqual(
+            vbox_plan["env_set"],
+            {"GSK_RENDERER": "cairo", "LIBGL_ALWAYS_SOFTWARE": "1", "GTK_A11Y": "none"},
+        )
+        self.assertEqual(vbox_plan["env_unset"], [])
+        self.assertTrue(all(e.get("GSK_RENDERER") == "cairo" for e in vbox_envs))
+        self.assertTrue(all(e.get("LIBGL_ALWAYS_SOFTWARE") == "1" for e in vbox_envs))
+        self.assertIn(
+            [
+                "systemctl",
+                "--user",
+                "set-environment",
+                "GSK_RENDERER=cairo",
+                "LIBGL_ALWAYS_SOFTWARE=1",
+                "GTK_A11Y=none",
+            ],
+            vbox_cmds,
+        )
+        self.assertIn(
+            [
+                "dbus-update-activation-environment",
+                "--systemd",
+                "GSK_RENDERER",
+                "LIBGL_ALWAYS_SOFTWARE",
+                "GTK_A11Y",
+            ],
+            vbox_cmds,
+        )
+        self.assertIn(
+            ["systemctl", "--user", "try-restart", "xdg-desktop-portal-gtk.service"],
+            vbox_cmds,
+        )
+
+        native_cmds: list[list[str]] = []
+        native_envs: list[dict[str, str]] = []
+        native_plan = system_bridge.sync_session_activation_env(
+            "full_victus",
+            run_fn=lambda argv, env: (native_cmds.append(argv) or native_envs.append(dict(env)) or 0),
+        )
+        self.assertEqual(native_plan["env_set"], {"GSK_RENDERER": "ngl", "GTK_A11Y": "none"})
+        self.assertEqual(native_plan["env_unset"], ["LIBGL_ALWAYS_SOFTWARE"])
+        self.assertTrue(all("LIBGL_ALWAYS_SOFTWARE" not in e for e in native_envs))
+        self.assertIn(
+            ["systemctl", "--user", "unset-environment", "LIBGL_ALWAYS_SOFTWARE"],
+            native_cmds,
+        )
+        self.assertIn(
+            [
+                "dbus-update-activation-environment",
+                "--systemd",
+                "GSK_RENDERER",
+                "GTK_A11Y",
+            ],
+            native_cmds,
+        )
+        self.assertNotIn(
+            ["systemctl", "--user", "try-restart", "xdg-desktop-portal-gtk.service"],
+            native_cmds,
+        )
+
+        # 5. Verify session startup scripts in `os-base/` and `setup-in-vm.sh` export portal env too
+        repo_root = UI_ROOT.parent
+        for rel in ("os-base/scripts/provision-base.sh", "juno-shell-ui/setup-in-vm.sh"):
+            txt = (repo_root / rel).read_text(encoding="utf-8")
+            self.assertIn("dbus-update-activation-environment --systemd", txt, rel)
+            self.assertIn("systemctl --user import-environment", txt, rel)
+            self.assertIn("xdg-desktop-portal-gtk.service", txt, rel)
+            self.assertIn("GSK_RENDERER=cairo", txt, rel)
 
 
 if __name__ == "__main__":

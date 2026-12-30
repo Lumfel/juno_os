@@ -114,6 +114,22 @@ class PtyOutputCoalescer:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse terminal flags while preserving `-e <prog> <args...>` verbatim without word-splitting.
+
+    Splits explicitly at the first `-e` / `--command` token so child arguments containing spaces,
+    quotes, `&`, parentheses, `--` separators, or child flags (`--dry-run`, `--yes`, `-f`) are
+    never intercepted or altered by `juno-terminal`'s own ArgumentParser.
+    """
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    cmd_tail: list[str] = []
+    for idx, tok in enumerate(raw_argv):
+        if tok in ("-e", "--command"):
+            cmd_tail = list(raw_argv[idx + 1 :])
+            if cmd_tail and cmd_tail[0] == "--":
+                cmd_tail = cmd_tail[1:]
+            raw_argv = raw_argv[:idx]
+            break
+
     parser = argparse.ArgumentParser(
         description="Juno OS Phase 4 — Liquid Glass Terminal backed by real bash PTY"
     )
@@ -127,7 +143,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--check-deps", action="store_true", help="Verify GTK4 + WebKitGTK 6.0 GI deps")
     parser.add_argument("--dry-run", action="store_true", help="Print resolved config, guide commands, and exit")
-    return parser.parse_args(argv)
+    ns = parser.parse_args(raw_argv)
+    if cmd_tail:
+        ns.command = cmd_tail
+    return ns
 
 
 def main(argv: list[str] | None = None) -> int:

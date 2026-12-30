@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -21,7 +24,17 @@ from daemon.config import (  # noqa: E402
     sync_theme_to_shell_toml,
     validate_loopback_host,
 )
-from daemon.juno_bridge_daemon import register_bridge_status_route  # noqa: E402
+from daemon.juno_bridge_daemon import (  # noqa: E402
+    DEFAULT_LIMIT_CONCURRENCY,
+    DEFAULT_MAX_REQUEST_BODY_BYTES,
+    DEFAULT_TIMEOUT_GRACEFUL_SHUTDOWN,
+    DEFAULT_TIMEOUT_KEEP_ALIVE,
+    RequestBodySizeLimitMiddleware,
+    attach_runtime_state_lifespan,
+    build_uvicorn_config_kwargs,
+    register_bridge_status_route,
+    write_runtime_state,
+)
 from wrapper.juno_app import (  # noqa: E402
     APP_VIEWS,
     CLAM_PEARL_SVG_PATH,
@@ -175,6 +188,127 @@ class TestWrapperSpecsAndAssets(unittest.TestCase):
         resp = client.get("/api/bridge/status")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"ok": True, "source": "bridge"})
+
+
+class TestBridgeDaemonLimitsAndLifespan(unittest.TestCase):
+    def test_uvicorn_bounded_limits_and_graceful_drain_config(self) -> None:
+        self.assertEqual(DEFAULT_LIMIT_CONCURRENCY, 64)
+        self.assertEqual(DEFAULT_TIMEOUT_KEEP_ALIVE, 5)
+        self.assertEqual(DEFAULT_TIMEOUT_GRACEFUL_SHUTDOWN, 5)
+        self.assertEqual(DEFAULT_MAX_REQUEST_BODY_BYTES, 32 * 1024 * 1024)
+
+        kwargs = build_uvicorn_config_kwargs("127.0.0.1", 8000)
+        self.assertEqual(kwargs["host"], "127.0.0.1")
+        self.assertEqual(kwargs["port"], 8000)
+        self.assertEqual(kwargs["limit_concurrency"], 64)
+        self.assertEqual(kwargs["timeout_keep_alive"], 5)
+        self.assertEqual(kwargs["timeout_graceful_shutdown"], 5)
+
+        daemon_src = (BRIDGE_ROOT / "daemon" / "juno_bridge_daemon.py").read_text(encoding="utf-8")
+        self.assertNotIn("signal.signal(signal.SIGTERM", daemon_src)
+        self.assertIn("uvicorn.Config(app, **uvicorn_kwargs)", daemon_src)
+        self.assertIn("uvicorn.Server(config)", daemon_src)
+        self.assertIn("attach_runtime_state_lifespan(", daemon_src)
+        self.assertIn("install_body_size_limit_middleware(", daemon_src)
+
+    def test_request_body_size_limit_middleware_enforces_header_and_stream_caps(self) -> None:
+        inner_calls: list[bytes] = []
+
+        async def _inner_app(scope: dict, receive: object, send: object) -> None:
+            chunks: list[bytes] = []
+            while True:
+                msg = await receive()  # type: ignore[misc]
+                if msg.get("type") == "http.request":
+                    chunks.append(msg.get("body") or b"")
+                    if not msg.get("more_body", False):
+                        break
+            payload = b"".join(chunks)
+            inner_calls.append(payload)
+            body = json.dumps({"ok": True, "size": len(payload)}).encode("utf-8")
+            await send({"type": "http.response.start", "status": 200, "headers": []})  # type: ignore[misc]
+            await send({"type": "http.response.body", "body": body, "more_body": False})  # type: ignore[misc]
+
+        mw = RequestBodySizeLimitMiddleware(_inner_app, max_body_bytes=1024)
+
+        async def _invoke(headers: list[tuple[bytes, bytes]], chunks: list[bytes]) -> tuple[int, dict]:
+            sent: list[dict] = []
+            queue = [
+                {
+                    "type": "http.request",
+                    "body": chunk,
+                    "more_body": idx < len(chunks) - 1,
+                }
+                for idx, chunk in enumerate(chunks)
+            ]
+
+            async def _receive() -> dict:
+                if queue:
+                    return queue.pop(0)
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def _send(msg: dict) -> None:
+                sent.append(msg)
+
+            await mw({"type": "http", "headers": headers}, _receive, _send)
+            status = next(m["status"] for m in sent if m["type"] == "http.response.start")
+            raw_body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+            return status, json.loads(raw_body.decode("utf-8"))
+
+        # 1) Small request passes cleanly
+        st_ok, body_ok = asyncio.run(_invoke([(b"content-length", b"5")], [b"hello"]))
+        self.assertEqual(st_ok, 200)
+        self.assertEqual(body_ok, {"ok": True, "size": 5})
+        self.assertEqual(inner_calls, [b"hello"])
+
+        # 2) Oversized Content-Length rejected upfront without calling inner app
+        st_hdr, body_hdr = asyncio.run(_invoke([(b"content-length", b"2048")], [b"x" * 2048]))
+        self.assertEqual(st_hdr, 413)
+        self.assertFalse(body_hdr["ok"])
+        self.assertEqual(len(inner_calls), 1)
+
+        # 3) Chunked stream without Content-Length exceeding 1024 bytes aborted with 413
+        st_stream, body_stream = asyncio.run(_invoke([], [b"a" * 600, b"b" * 600]))
+        self.assertEqual(st_stream, 413)
+        self.assertFalse(body_stream["ok"])
+        self.assertEqual(len(inner_calls), 1)
+
+    def test_lifespan_retains_runtime_state_during_drain_and_cleans_up_on_shutdown(self) -> None:
+        events: list[str] = []
+
+        class _Router:
+            def __init__(self) -> None:
+                @asynccontextmanager
+                async def _orig_lifespan(_app: object):
+                    events.append("inner_enter")
+                    try:
+                        yield {"db": "ready"}
+                    finally:
+                        events.append("inner_exit")
+
+                self.lifespan_context = _orig_lifespan
+
+        class _App:
+            def __init__(self) -> None:
+                self.router = _Router()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = Path(tmp) / "bridge-runtime.json"
+            write_runtime_state(state_file, {"pid": 4242, "port": 8000})
+            self.assertTrue(state_file.is_file())
+
+            fake_app = _App()
+            attach_runtime_state_lifespan(fake_app, state_file, {"pid": 4242, "port": 8000})
+
+            async def _run_lifespan() -> None:
+                async with fake_app.router.lifespan_context(fake_app) as state:
+                    self.assertEqual(state, {"db": "ready"})
+                    # State file stays intact while active HTTP requests finish draining
+                    self.assertTrue(state_file.is_file())
+                    events.append("draining_requests")
+
+            asyncio.run(_run_lifespan())
+            self.assertEqual(events, ["inner_enter", "draining_requests", "inner_exit"])
+            self.assertFalse(state_file.exists())
 
 
 if __name__ == "__main__":

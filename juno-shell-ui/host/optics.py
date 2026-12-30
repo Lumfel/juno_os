@@ -37,9 +37,11 @@ THEME_DEFAULT_OPTICS: dict[str, dict[str, Any]] = {
     "mirage":  {"bgA": "#0b0b0d", "bgB": "#17171a", "bgC": "#36363d", "lightX": 0.50, "lightY": 0.30, "lightRgb": [228, 228, 223], "avgLum": 0.12},
     "lantern": {"bgA": "#110a06", "bgB": "#21150e", "bgC": "#593520", "lightX": 0.62, "lightY": 0.72, "lightRgb": [230, 184, 106], "avgLum": 0.15},
     "cherry":  {"bgA": "#1a0c13", "bgB": "#2d1521", "bgC": "#7d3c50", "lightX": 0.72, "lightY": 0.76, "lightRgb": [255, 186, 140], "avgLum": 0.19},
+    "glass_dynamic": {"bgA": "#c2d3e6", "bgB": "#d9e5f2", "bgC": "#eef4fa", "lightX": 0.28, "lightY": 0.20, "lightRgb": [255, 248, 232], "avgLum": 0.85},
 }
 
 MAX_OPTICAL_DATAURL_BYTES = 96_000
+LUMINANCE_LIGHT_THRESHOLD = 0.58
 
 
 def hex_to_rgb(raw: str) -> tuple[int, int, int]:
@@ -94,7 +96,7 @@ def sample_24h_cycle(minutes: float | None = None) -> dict[str, Any]:
     rgb_acc = _lerp_rgb(hex_to_rgb(curr["accent"]), hex_to_rgb(nxt["accent"]), t)
 
     lum = (0.2126 * rgb_b[0] + 0.7152 * rgb_b[1] + 0.0722 * rgb_b[2]) / 255.0
-    is_light = lum > 0.56
+    is_light = lum > LUMINANCE_LIGHT_THRESHOLD
 
     fx_weights: dict[str, float] = {}
     fx_weights[curr["fx"]] = round(fx_weights.get(curr["fx"], 0.0) + (1.0 - t), 4)
@@ -138,10 +140,17 @@ def build_default_optical_payload(
             "lightY": 0.22 if cyc["isLight"] else 0.74,
             "lightRgb": light_rgb,
             "avgLum": cyc["avgLum"],
+            "clockLum": cyc["avgLum"],
+            "panelLum": cyc["avgLum"],
+            "dockLum": cyc["avgLum"],
             "isLight": cyc["isLight"],
+            "fit": "fill",
+            "solidColor": "",
+            "imageUrl": "",
             "dataUrl": "",
         }
     base = THEME_DEFAULT_OPTICS.get((theme_key or "sill").strip().lower(), THEME_DEFAULT_OPTICS["sill"])
+    base_lum = float(base["avgLum"])
     return {
         "source": "theme",
         "bgA": base["bgA"],
@@ -150,8 +159,14 @@ def build_default_optical_payload(
         "lightX": float(base["lightX"]),
         "lightY": float(base["lightY"]),
         "lightRgb": list(base["lightRgb"]),
-        "avgLum": float(base["avgLum"]),
-        "isLight": bool(base["avgLum"] > 0.56),
+        "avgLum": base_lum,
+        "clockLum": base_lum,
+        "panelLum": base_lum,
+        "dockLum": base_lum,
+        "isLight": bool(base_lum > LUMINANCE_LIGHT_THRESHOLD),
+        "fit": "fill",
+        "solidColor": "",
+        "imageUrl": "",
         "dataUrl": "",
     }
 
@@ -184,7 +199,24 @@ def sanitize_optical_payload(raw: Any, fallback_theme: str = "sill") -> dict[str
         if not valid_prefix or len(data_url) > MAX_OPTICAL_DATAURL_BYTES:
             data_url = ""
 
+    image_url = str(raw.get("imageUrl") or "").strip()
+    if image_url and not image_url.startswith(("juno-media://wallpaper/", "file://")):
+        image_url = ""
+    if len(image_url) > 4096:
+        image_url = ""
+
+    fit = str(raw.get("fit") or "fill").strip().lower()
+    if fit not in ("fill", "fit", "stretch", "tile", "center"):
+        fit = "fill"
+
+    solid_col = str(raw.get("solidColor") or "").strip()
+    if len(solid_col) > 16:
+        solid_col = ""
+
     avg_lum = _clamp01(raw.get("avgLum"), default["avgLum"])
+    clock_lum = _clamp01(raw.get("clockLum"), avg_lum)
+    panel_lum = _clamp01(raw.get("panelLum"), avg_lum)
+    dock_lum = _clamp01(raw.get("dockLum"), avg_lum)
     return {
         "source": str(raw.get("source") or "theme")[:24],
         "bgA": str(raw.get("bgA") or default["bgA"])[:24],
@@ -194,6 +226,12 @@ def sanitize_optical_payload(raw: Any, fallback_theme: str = "sill") -> dict[str
         "lightY": round(_clamp01(raw.get("lightY"), default["lightY"]), 4),
         "lightRgb": rgb,
         "avgLum": round(avg_lum, 4),
-        "isLight": bool(raw.get("isLight", avg_lum > 0.56)),
+        "clockLum": round(clock_lum, 4),
+        "panelLum": round(panel_lum, 4),
+        "dockLum": round(dock_lum, 4),
+        "isLight": bool(raw.get("isLight", avg_lum > LUMINANCE_LIGHT_THRESHOLD)),
+        "fit": fit,
+        "solidColor": solid_col,
+        "imageUrl": image_url,
         "dataUrl": data_url,
     }

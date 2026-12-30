@@ -17,10 +17,21 @@ from typing import Any
 import wave
 
 
-from host.config import sanitize_child_env, sync_foot_theme_now, sync_zen_theme_now
+from host.config import (
+    build_child_app_env,
+    load_hardware_info,
+    load_runtime_hardware_env,
+    sanitize_child_env,
+    sync_foot_theme_now,
+    sync_zen_theme_now,
+)
 
 ALLOWED_UPDATE_CHANNELS: frozenset[str] = frozenset({"stable", "dev"})
 DEFAULT_JUNO_UPDATE_BIN = "/usr/local/bin/juno-update"
+LOCK_POWER_COMMANDS: dict[str, tuple[str, ...]] = {
+    "reboot": ("systemctl", "reboot"),
+    "poweroff": ("systemctl", "poweroff"),
+}
 
 _SPAWN_LOCK = threading.Lock()
 _SPAWNED_PROCS: list[subprocess.Popen[Any]] = []
@@ -40,46 +51,156 @@ def _reap_spawned_children() -> int:
     return reaped
 
 
-def _load_runtime_hardware_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """Read `/run/user/$UID/juno/hardware-profile.env` (or `/etc/juno/hardware-profile.env`)."""
-    uid = os.getuid() if hasattr(os, "getuid") else 1000
-    rt = environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{uid}"
-    for cand in (Path(rt) / "juno" / "hardware-profile.env", Path("/etc/juno/hardware-profile.env")):
-        if cand.is_file():
-            out: dict[str, str] = {}
-            try:
-                for line in cand.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    s = line.strip()
-                    if not s or s.startswith("#") or "=" not in s:
-                        continue
-                    k, v = s.split("=", 1)
-                    k = k.strip()
-                    v = v.strip().strip('"').strip("'")
-                    if k:
-                        out[k] = v
-            except OSError:
-                pass
-            if out:
-                return out
-    return {}
+def build_session_activation_plan(hw_profile: str) -> dict[str, Any]:
+    """Compute environment mutations and `systemd --user` / D-Bus activation sync commands.
+
+    Ensures D-Bus-activated GTK4 services (`org.gnome.Nautilus`, `xdg-desktop-portal-gtk`)
+    receive `GSK_RENDERER=cairo` + `LIBGL_ALWAYS_SOFTWARE=1` + `GTK_A11Y=none` on VirtualBox,
+    and native GPU `GSK_RENDERER=ngl` + `GTK_A11Y=none` (with `LIBGL_ALWAYS_SOFTWARE` unset)
+    on `full_victus` and `celeron_compact`.
+    """
+    prof = (hw_profile or "full_victus").strip().lower()
+    if prof == "virtualbox":
+        env_set = {
+            "GSK_RENDERER": "cairo",
+            "LIBGL_ALWAYS_SOFTWARE": "1",
+            "GTK_A11Y": "none",
+        }
+        env_unset: list[str] = []
+        commands = [
+            [
+                "systemctl",
+                "--user",
+                "set-environment",
+                "GSK_RENDERER=cairo",
+                "LIBGL_ALWAYS_SOFTWARE=1",
+                "GTK_A11Y=none",
+            ],
+            [
+                "systemctl",
+                "--user",
+                "import-environment",
+                "GSK_RENDERER",
+                "LIBGL_ALWAYS_SOFTWARE",
+                "GTK_A11Y",
+            ],
+            [
+                "dbus-update-activation-environment",
+                "--systemd",
+                "GSK_RENDERER",
+                "LIBGL_ALWAYS_SOFTWARE",
+                "GTK_A11Y",
+            ],
+            [
+                "systemctl",
+                "--user",
+                "try-restart",
+                "xdg-desktop-portal-gtk.service",
+            ],
+        ]
+    else:
+        env_set = {
+            "GSK_RENDERER": "ngl",
+            "GTK_A11Y": "none",
+        }
+        env_unset = ["LIBGL_ALWAYS_SOFTWARE"]
+        commands = [
+            [
+                "systemctl",
+                "--user",
+                "unset-environment",
+                "LIBGL_ALWAYS_SOFTWARE",
+            ],
+            [
+                "systemctl",
+                "--user",
+                "set-environment",
+                "GSK_RENDERER=ngl",
+                "GTK_A11Y=none",
+            ],
+            [
+                "systemctl",
+                "--user",
+                "import-environment",
+                "GSK_RENDERER",
+                "GTK_A11Y",
+            ],
+            [
+                "dbus-update-activation-environment",
+                "--systemd",
+                "GSK_RENDERER",
+                "GTK_A11Y",
+            ],
+        ]
+    return {
+        "profile": prof,
+        "env_set": env_set,
+        "env_unset": env_unset,
+        "commands": commands,
+    }
+
+
+def sync_session_activation_env(
+    hw_profile: str | None = None,
+    *,
+    run_fn: Any = None,
+) -> dict[str, Any]:
+    """Export profile-correct GTK4 renderer vars to `systemd --user` and D-Bus activation bus."""
+    resolved_prof = hw_profile
+    if not resolved_prof:
+        rt_vars = load_runtime_hardware_env()
+        resolved_prof = rt_vars.get("JUNO_HARDWARE_PROFILE") or load_hardware_info().profile
+    plan = build_session_activation_plan(resolved_prof)
+
+    exec_env = sanitize_child_env()
+    for k in plan["env_unset"]:
+        exec_env.pop(k, None)
+    exec_env.update(plan["env_set"])
+
+    executed: list[tuple[list[str], int]] = []
+    for cmd in plan["commands"]:
+        if run_fn is not None:
+            rc = int(run_fn(cmd, exec_env))
+            executed.append((cmd, rc))
+            continue
+        if shutil.which(cmd[0]) is None:
+            continue
+        try:
+            res = subprocess.run(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3.0,
+                check=False,
+                env=exec_env,
+            )
+            executed.append((cmd, int(res.returncode)))
+        except Exception:
+            executed.append((cmd, 1))
+    return {
+        "profile": plan["profile"],
+        "env_set": plan["env_set"],
+        "env_unset": plan["env_unset"],
+        "executed": executed,
+    }
 
 
 def _spawn_detached(
     argv: list[str],
     *,
     base_env: Mapping[str, str] | None = None,
+    hw_profile: str | None = None,
+    env_paths: list[Path] | None = None,
 ) -> bool:
-    """Spawn a detached OS process with sanitized env (`LD_PRELOAD`/VM flags stripped) and reap on exit."""
+    """Spawn a detached OS process with sanitized, profile-aware GTK4 env and reap on exit."""
     if not argv:
         return False
     _reap_spawned_children()
     exe = shutil.which(argv[0])
     if exe is None and not Path(argv[0]).is_file():
         return False
-    clean_env = sanitize_child_env(base_env)
-    for hw_k, hw_v in _load_runtime_hardware_env(clean_env).items():
-        clean_env.setdefault(hw_k, hw_v)
-    clean_env.setdefault("GTK_A11Y", "none")
+    clean_env = build_child_app_env(base_env, hw_profile=hw_profile, env_paths=env_paths)
     try:
         proc = subprocess.Popen(
             [exe or argv[0], *argv[1:]],
@@ -114,6 +235,7 @@ def _run_quick(argv: list[str], timeout: float = 1.5) -> tuple[bool, str]:
     try:
         res = subprocess.run(
             argv,
+            shell=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -295,15 +417,57 @@ def suspend_system() -> bool:
     return ok
 
 
+def execute_lock_power_action(
+    action: str,
+    *,
+    timeout: float = 3.0,
+) -> tuple[bool, str]:
+    """Execute an allowlisted lock-screen power command directly via `shell=False` argv.
+
+    Permits strictly `"reboot"` (`["systemctl", "reboot"]`) or `"poweroff"`
+    (`["systemctl", "poweroff"]`). Never invokes a shell and never touches session lock state.
+    """
+    if not isinstance(action, str):
+        return False, "Invalid power action"
+    key = action.strip().lower()
+    argv_tuple = LOCK_POWER_COMMANDS.get(key)
+    if argv_tuple is None:
+        return False, f"Unsupported power action: {action!r}"
+    argv = list(argv_tuple)
+    try:
+        res = subprocess.run(
+            argv,
+            shell=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=sanitize_child_env(),
+        )
+    except FileNotFoundError:
+        return False, "systemctl not found"
+    except subprocess.TimeoutExpired:
+        return False, f"{argv[1]} timed out"
+    except OSError as exc:
+        return False, f"Failed to run {argv[0]} {argv[1]}: {exc}"
+
+    if res.returncode == 0:
+        return True, ("Restarting…" if key == "reboot" else "Powering off…")
+    err = (res.stderr or res.stdout or "").strip()
+    return False, (err or f"systemctl {argv[1]} failed (exit {res.returncode})")
+
+
 def reboot_system() -> bool:
-    """Invoke `systemctl reboot` cleanly."""
-    ok, _ = _run_quick(["systemctl", "reboot"], timeout=3.0)
+    """Invoke `systemctl reboot` cleanly (`shell=False`)."""
+    ok, _ = execute_lock_power_action("reboot", timeout=3.0)
     return ok
 
 
 def shutdown_system() -> bool:
-    """Invoke `systemctl poweroff` cleanly."""
-    ok, _ = _run_quick(["systemctl", "poweroff"], timeout=3.0)
+    """Invoke `systemctl poweroff` cleanly (`shell=False`)."""
+    ok, _ = execute_lock_power_action("poweroff", timeout=3.0)
     return ok
 
 

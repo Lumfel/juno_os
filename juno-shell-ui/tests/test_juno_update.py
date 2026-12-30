@@ -426,6 +426,237 @@ class TestUpdateCommandsSystemdAndSettingsUI(unittest.TestCase):
             self.assertTrue(any(c[:3] == ["git", "merge", "--ff-only"] for c in calls))
             self.assertTrue(any("--allow-no-snapshot" in w for w in override_res["warnings"]))
 
+    def test_vendor_juno_v2_touch_aborts_immediately_and_never_runs_submodule_update(self) -> None:
+        from host.juno_update import find_vendor_juno_v2_paths
+
+        self.assertEqual(
+            find_vendor_juno_v2_paths(
+                [
+                    "juno-shell-ui/web/dock.html",
+                    "vendor/juno_v2",
+                    "./vendor/juno_v2/backend/api/server.py",
+                    r"vendor\juno_v2\frontend\src\App.svelte",
+                ]
+            ),
+            [
+                "vendor/juno_v2",
+                "vendor/juno_v2/backend/api/server.py",
+                "vendor/juno_v2/frontend/src/App.svelte",
+            ],
+        )
+
+        # Ensure source never invokes `git submodule update` on `vendor/juno_v2`
+        upd_src = (UI_ROOT / "host" / "juno_update.py").read_text(encoding="utf-8")
+        self.assertNotIn('"submodule"', upd_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vpath = Path(tmp) / "version.json"
+            calls: list[list[str]] = []
+
+            def _run_cmd(argv: list[str], _cwd: Path | None, _timeout: float) -> tuple[int, str, str]:
+                calls.append(list(argv))
+                if argv[:3] == ["git", "rev-parse", "--short=7"]:
+                    return 0, "aaaaaaa", ""
+                if argv[:2] == ["git", "rev-parse"] and argv[2] == "HEAD":
+                    return 0, "a" * 40, ""
+                if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+                    return 0, "phase-4-liquid-glass-ui", ""
+                if argv[:2] == ["git", "describe"]:
+                    return 0, "v1.0.0", ""
+                if argv[:2] == ["git", "status"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "fetch"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "tag"]:
+                    return 0, "v1.0.0\nv1.0.6\n", ""
+                if argv[:3] == ["git", "diff", "--name-only"]:
+                    return 0, "juno-shell-ui/web/dock.html\nvendor/juno_v2/backend/api/server.py\n", ""
+                return 0, "ok", ""
+
+            ops = UpdateOps(
+                run_cmd=_run_cmd,
+                check_bridge_health=lambda: True,
+                check_shell_health=lambda: True,
+                which=lambda name: f"/usr/bin/{name}",
+                now_iso=lambda: "2026-12-30T19:45:00+08:00",
+            )
+
+            for dry_flag in (False, True):
+                calls.clear()
+                res = apply_updates(
+                    channel="stable",
+                    dry_run=dry_flag,
+                    allow_no_snapshot=True,
+                    repo_root=Path(tmp),
+                    version_path=vpath,
+                    ops=ops,
+                )
+                self.assertFalse(res["ok"])
+                self.assertTrue(res["vendor_violation"])
+                self.assertEqual(res["vendor_paths"], ["vendor/juno_v2/backend/api/server.py"])
+                self.assertIn("vendor/juno_v2", res["error"])
+                # Must abort BEFORE creating a Timeshift snapshot or running git merge / submodule
+                self.assertFalse(any("timeshift" in c for c in calls))
+                self.assertFalse(any(c[:2] == ["git", "merge"] for c in calls))
+                self.assertFalse(any("submodule" in c for c in calls))
+
+    def test_missing_timeshift_aborts_unless_allow_no_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vpath = Path(tmp) / "version.json"
+            calls: list[list[str]] = []
+
+            def _run_cmd(argv: list[str], _cwd: Path | None, _timeout: float) -> tuple[int, str, str]:
+                calls.append(list(argv))
+                if argv[:3] == ["git", "rev-parse", "--short=7"]:
+                    return 0, "aaaaaaa", ""
+                if argv[:2] == ["git", "rev-parse"] and argv[2] == "HEAD":
+                    return 0, "a" * 40, ""
+                if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+                    return 0, "main", ""
+                if argv[:2] == ["git", "describe"]:
+                    return 0, "v1.0.0", ""
+                if argv[:2] == ["git", "status"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "fetch"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "tag"]:
+                    return 0, "v1.0.0\nv1.0.5\n", ""
+                if argv[:3] == ["git", "diff", "--name-only"]:
+                    return 0, "juno-shell-ui/web/dock.html\n", ""
+                return 0, "ok", ""
+
+            ops_no_ts = UpdateOps(
+                run_cmd=_run_cmd,
+                check_bridge_health=lambda: True,
+                check_shell_health=lambda: True,
+                which=lambda name: None if name == "timeshift" else f"/usr/bin/{name}",
+                now_iso=lambda: "2026-12-30T19:45:00+08:00",
+            )
+
+            # Default (`allow_no_snapshot=False`) MUST hard-abort when timeshift binary is missing
+            res_abort = apply_updates(
+                channel="stable",
+                dry_run=False,
+                allow_no_snapshot=False,
+                repo_root=Path(tmp),
+                version_path=vpath,
+                ops=ops_no_ts,
+            )
+            self.assertFalse(res_abort["ok"])
+            self.assertTrue(res_abort["snapshot_failed"])
+            self.assertTrue(res_abort["timeshift_missing"])
+            self.assertIn("--allow-no-snapshot", res_abort["error"])
+            self.assertFalse(any(c[:2] == ["git", "merge"] for c in calls))
+
+            # Explicit `allow_no_snapshot=True` bypasses missing timeshift with a warning
+            calls.clear()
+            res_ok = apply_updates(
+                channel="stable",
+                dry_run=False,
+                allow_no_snapshot=True,
+                repo_root=Path(tmp),
+                version_path=vpath,
+                ops=ops_no_ts,
+            )
+            self.assertTrue(res_ok["ok"])
+            self.assertTrue(any(c[:3] == ["git", "merge", "--ff-only"] for c in calls))
+            self.assertTrue(any("timeshift not installed" in w for w in res_ok["warnings"]))
+
+    def test_post_snapshot_failure_triggers_automatic_timeshift_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vpath = Path(tmp) / "version.json"
+            calls: list[list[str]] = []
+            sim = {"fail_merge": True, "fail_deploy": False, "fail_restore": False}
+
+            def _run_cmd(argv: list[str], _cwd: Path | None, _timeout: float) -> tuple[int, str, str]:
+                calls.append(list(argv))
+                if argv[:3] == ["git", "rev-parse", "--short=7"]:
+                    return 0, "aaaaaaa", ""
+                if argv[:2] == ["git", "rev-parse"] and argv[2] == "HEAD":
+                    return 0, "a" * 40, ""
+                if argv[:3] == ["git", "rev-parse", "--abbrev-ref"]:
+                    return 0, "main", ""
+                if argv[:2] == ["git", "describe"]:
+                    return 0, "v1.0.0", ""
+                if argv[:2] == ["git", "status"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "fetch"]:
+                    return 0, "", ""
+                if argv[:2] == ["git", "tag"]:
+                    return 0, "v1.0.0\nv1.0.6\n", ""
+                if argv[:3] == ["git", "diff", "--name-only"]:
+                    return 0, "juno-shell-ui/web/dock.html\n", ""
+                if argv[:3] == ["sudo", "timeshift", "--create"]:
+                    return 0, "Snapshot created", ""
+                if argv[:3] == ["git", "merge", "--ff-only"]:
+                    if sim["fail_merge"]:
+                        return 1, "", "fatal: Not possible to fast-forward, aborting."
+                    return 0, "Fast-forward", ""
+                if "setup-in-vm.sh" in " ".join(argv):
+                    if sim["fail_deploy"]:
+                        return 2, "", "deploy script failed"
+                    return 0, "deployed", ""
+                if argv[:3] == ["sudo", "timeshift", "--restore"]:
+                    if sim["fail_restore"]:
+                        return 1, "", "restore I/O error"
+                    return 0, "Restored", ""
+                return 0, "ok", ""
+
+            ops = UpdateOps(
+                run_cmd=_run_cmd,
+                check_bridge_health=lambda: True,
+                check_shell_health=lambda: True,
+                which=lambda name: f"/usr/bin/{name}",
+                now_iso=lambda: "2026-12-30T19:50:00+08:00",
+            )
+
+            expected_restore_cmd = [
+                "sudo",
+                "timeshift",
+                "--restore",
+                "--snapshot",
+                "juno-pre-update-aaaaaaa",
+                "--yes",
+            ]
+
+            # 1. Post-snapshot `git merge --ff-only` failure triggers automatic Timeshift restore
+            res_merge_fail = apply_updates(
+                channel="stable", repo_root=Path(tmp), version_path=vpath, ops=ops
+            )
+            self.assertFalse(res_merge_fail["ok"])
+            self.assertIn(expected_restore_cmd, calls)
+            self.assertTrue(res_merge_fail["rollback"]["attempted"])
+            self.assertTrue(res_merge_fail["rollback"]["ok"])
+            self.assertIn(
+                "Automatic Timeshift rollback to 'juno-pre-update-aaaaaaa' succeeded.",
+                res_merge_fail["error"],
+            )
+
+            # 2. Post-snapshot deploy step failure triggers automatic Timeshift restore
+            calls.clear()
+            sim["fail_merge"] = False
+            sim["fail_deploy"] = True
+            res_deploy_fail = apply_updates(
+                channel="stable", repo_root=Path(tmp), version_path=vpath, ops=ops
+            )
+            self.assertFalse(res_deploy_fail["ok"])
+            self.assertIn(expected_restore_cmd, calls)
+            self.assertTrue(res_deploy_fail["rollback"]["attempted"])
+            self.assertTrue(res_deploy_fail["rollback"]["ok"])
+            self.assertIn("succeeded", res_deploy_fail["error"])
+
+            # 3. If automatic restore itself fails, error output reports CRITICAL restore failure clearly
+            calls.clear()
+            sim["fail_restore"] = True
+            res_rb_fail = apply_updates(
+                channel="stable", repo_root=Path(tmp), version_path=vpath, ops=ops
+            )
+            self.assertFalse(res_rb_fail["ok"])
+            self.assertTrue(res_rb_fail["rollback"]["attempted"])
+            self.assertFalse(res_rb_fail["rollback"]["ok"])
+            self.assertIn("CRITICAL: Automatic Timeshift rollback", res_rb_fail["error"])
+            self.assertIn("restore I/O error", res_rb_fail["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

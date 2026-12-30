@@ -559,7 +559,6 @@
     <div class="wb-brand">
       <span id="wbEmblem" class="ico-wrap"></span>
       <span>Devifer</span>
-      <span class="wb-tag">jn /devifer</span>
     </div>
 
     <div class="wb-search-wrap">
@@ -580,8 +579,8 @@
     <nav class="activity-rail" aria-label="Devifer Activity Bar">
       <div class="rail-group">
         <button type="button" class="rail-btn active" id="railNotes" title="Dev Notes"><i data-icon="file-text" data-size="15"></i></button>
-        <button type="button" class="rail-btn" id="railGit" title="jn /dev git (Repos &amp; Branches)"><i data-icon="code" data-size="15"></i></button>
-        <button type="button" class="rail-btn" id="railApg" title="jn /apg (AI APIs — Redacted)"><i data-icon="server" data-size="15"></i></button>
+        <button type="button" class="rail-btn" id="railGit" title="Repositories"><i data-icon="code" data-size="15"></i></button>
+        <button type="button" class="rail-btn" id="railApg" title="AI Providers"><i data-icon="server" data-size="15"></i></button>
       </div>
       <div class="rail-group">
         <button type="button" class="rail-btn" id="railTerm" title="Open Juno Terminal in Project"><i data-icon="terminal" data-size="15"></i></button>
@@ -597,8 +596,8 @@
       <div class="pane-scroll">
         <form class="note-composer" id="noteForm">
           <input type="text" class="field-in" id="noteTitle" placeholder="New note title..." required />
-          <textarea class="field-ta" id="noteBody" placeholder="Write dev note or next step..."></textarea>
-          <input type="datetime-local" class="field-in" id="noteDeadline" title="Optional ISO-8601 Deadline" />
+          <textarea class="field-ta" id="noteBody" placeholder="Note"></textarea>
+          <input type="datetime-local" class="field-in" id="noteDeadline" title="Deadline" />
           <div class="composer-row">
             <div class="juno-select" id="notePriority" data-value="normal" data-aria="Note Priority" style="width:102px;">
               <button type="button" class="juno-dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Note Priority">
@@ -606,7 +605,7 @@
                 <i data-icon="chevron-down"></i>
               </button>
             </div>
-            <label class="check-lbl"><input type="checkbox" id="noteTakeover" checked /> Boot takeover</label>
+            <label class="check-lbl"><input type="checkbox" id="noteTakeover" checked /> Show at boot</label>
           </div>
           <div class="composer-row">
             <button type="submit" class="pill-btn primary" style="flex:1;justify-content:center;">+ Save Note</button>
@@ -633,7 +632,7 @@
             <span>Default:</span>
             <div class="juno-select" id="selDefaultEditor" data-value="" data-aria="Default Editor">
               <button type="button" class="juno-dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Default Editor">
-                <span class="juno-dd-lbl">Ask (Dropdown)</span>
+                <span class="juno-dd-lbl">Ask</span>
                 <i data-icon="chevron-down"></i>
               </button>
             </div>
@@ -652,7 +651,6 @@
         <div class="proj-hero">
           <div class="proj-hero-top">
             <h1 class="proj-h1" id="heroName">Select a project folder</h1>
-            <span class="wb-tag" id="heroStack">Workspace</span>
           </div>
           <div class="proj-desc-row">
             <input type="text" class="field-in" id="inpProjDesc" placeholder="Short project description..." />
@@ -685,7 +683,7 @@
         <div id="allFoldersList" style="display:flex;flex-direction:column;gap:6px;"></div>
         <form class="note-composer" id="addFolderForm" style="margin-top:4px;">
           <span class="mini-sec">Add Folder</span>
-          <input type="text" class="field-in" id="inpFolderPath" placeholder="~/Dev/my-project" />
+          <input type="text" class="field-in" id="inpFolderPath" placeholder="Project folder path" />
           <div class="composer-row">
             <input type="text" class="field-in" id="inpFolderDesc" placeholder="Description..." />
             <button type="submit" class="pill-btn primary">+</button>
@@ -785,14 +783,14 @@
             <span>${esc(p.name)} [${esc(p.branch || 'no-git')}]</span>
             <span style="color:var(--accent-text);">${esc(p.git_remote || p.displayPath)}</span>
           </div>`).join('');
-        box.innerHTML = `<div class="note-top"><span class="pane-title">jn /dev git · Local Repositories</span><button type="button" class="mini-btn" id="btnCloseQi">Close</button></div>${rows || '<span style="color:var(--muted);">No repositories discovered.</span>'}`;
+        box.innerHTML = `<div class="note-top"><span class="pane-title">Repositories</span><button type="button" class="mini-btn" id="btnCloseQi">Close</button></div>${rows || '<span style="color:var(--muted);">No repositories discovered.</span>'}`;
       } else {
         const rows = (state.apg || []).map((a) => `
           <div class="qi-row">
             <span>${esc(a.name)}</span>
             <span style="color:var(--accent-text);">${esc(a.status)} · ${esc(a.masked)}</span>
           </div>`).join('');
-        box.innerHTML = `<div class="note-top"><span class="pane-title">jn /apg · AI Providers (Keys Redacted)</span><button type="button" class="mini-btn" id="btnCloseQi">Close</button></div>${rows}`;
+        box.innerHTML = `<div class="note-top"><span class="pane-title">AI Providers</span><button type="button" class="mini-btn" id="btnCloseQi">Close</button></div>${rows}`;
       }
       const closeBtn = box.querySelector('#btnCloseQi');
       if (closeBtn) closeBtn.addEventListener('click', () => { state.inspectorMode = null; renderInspector(); });
@@ -806,13 +804,13 @@
       const editors = state.store.editors || [];
 
       // Editors dropdown & Open With menu
-      const edOptions = [['', 'Ask (Dropdown)'], ...editors.map((e) => [e.id, e.label])];
+      const edOptions = [['', 'Ask'], ...editors.map((e) => [e.id, e.label])];
       window.junoSetDropdownOptions('selDefaultEditor', edOptions, state.store.defaultEditor || '', (val) => {
         postApp({ action: 'setDefaultEditor', editorId: val });
       });
       const activeEd = editors.find((e) => e.id === state.store.defaultEditor);
       document.getElementById('btnOpenMain').textContent = activeEd ? `Open in ${activeEd.label}` : 'Open With';
-      document.getElementById('statEditor').textContent = `Editor: ${activeEd ? activeEd.label : 'Ask (Dropdown)'}`;
+      document.getElementById('statEditor').textContent = `Editor: ${activeEd ? activeEd.label : 'Ask'}`;
 
       const menu = document.getElementById('openMenu');
       menu.innerHTML = editors.map((e) =>
@@ -827,13 +825,12 @@
       document.getElementById('leftProjTag').textContent = proj ? proj.name : '—';
       document.getElementById('centerTabName').textContent = proj ? proj.name : 'No project';
       document.getElementById('centerTabBranch').textContent = proj && proj.branch ? proj.branch : '';
-      document.getElementById('heroName').textContent = proj ? proj.name : 'No projects discovered yet';
-      document.getElementById('heroStack').textContent = proj ? (proj.stack || 'Workspace') : 'Workspace';
+      document.getElementById('heroName').textContent = proj ? proj.name : 'No projects yet';
       const descInp = document.getElementById('inpProjDesc');
       if (document.activeElement !== descInp) {
         descInp.value = proj ? (proj.description || '') : '';
       }
-      document.getElementById('heroPath').textContent = proj ? (proj.displayPath || proj.path) : 'Use Add Folder on the right pane or create repos in ~/Dev';
+      document.getElementById('heroPath').textContent = proj ? (proj.displayPath || proj.path) : 'Add or create a project folder';
       document.getElementById('heroBranchWrap').textContent = proj && proj.branch ? `· ⎇ ${proj.branch}` : '';
       const remBtn = document.getElementById('heroRemoteBtn');
       if (proj && proj.git_remote) {
@@ -884,7 +881,7 @@
             ${n.body ? `<div class="note-body">${esc(n.body)}</div>` : ''}
             ${n.deadline_at ? `<div class="note-dl">Due: ${esc(n.deadline_at)}</div>` : ''}
             <div class="note-acts">
-              <button type="button" class="mini-btn ${n.show_in_boot_takeover ? 'active' : ''}" data-npin="${esc(n.id)}">Boot Pin</button>
+              <button type="button" class="mini-btn ${n.show_in_boot_takeover ? 'active' : ''}" data-npin="${esc(n.id)}">Show at boot</button>
               <button type="button" class="mini-btn" data-ndone="${esc(n.id)}">${n.status === 'done' ? 'Reopen' : 'Done'}</button>
               <button type="button" class="mini-btn" data-ndel="${esc(n.id)}">×</button>
             </div>

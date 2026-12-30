@@ -390,13 +390,95 @@
     body.dock-vertical .dock-tab { width: 38px; height: 34px; padding: 0; justify-content: center; }
     body.dock-vertical .tray-btn { flex-direction: column; height: auto; padding: 5px 3px; gap: 4px; }
     body.dock-vertical .tray-icons { flex-direction: column; gap: 6px; }
+
+    /* Game Mode Hover-Reveal Hairline Handle (`36px x 4px`, `exclusive_zone=0`) & Exit Pill */
+    #dockGameHandle {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 64px;
+      height: 10px;
+      cursor: pointer;
+      background: transparent;
+      border: none;
+      padding: 0;
+    }
+    #dockGameHandle .gm-handle-bar {
+      width: 36px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(245, 248, 255, 0.42);
+      border: 0.8px solid rgba(255, 255, 255, 0.24);
+      transition: opacity 150ms ease-out, background-color 150ms ease-out;
+    }
+    body.theme-sill #dockGameHandle .gm-handle-bar {
+      background: rgba(16, 32, 51, 0.36);
+      border-color: rgba(16, 32, 51, 0.22);
+    }
+    #dockGameHandle:hover .gm-handle-bar {
+      background: var(--accent);
+    }
+    body.dock-vertical #dockGameHandle {
+      width: 10px;
+      height: 64px;
+    }
+    body.dock-vertical #dockGameHandle .gm-handle-bar {
+      width: 4px;
+      height: 36px;
+    }
+
+    body.game-mode-collapsed {
+      padding: 1px;
+    }
+    body.game-mode-collapsed #bottomDock {
+      display: none !important;
+    }
+    body.game-mode-collapsed #dockGameHandle {
+      display: inline-flex;
+    }
+
+    #btnDockExitGameMode {
+      display: none;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 0.8px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-size: 11px;
+      font-weight: 600;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 140ms ease-out;
+    }
+    #btnDockExitGameMode:hover {
+      background: var(--accent);
+      color: var(--brand-ink);
+    }
+    body.game-mode-active #btnDockExitGameMode {
+      display: inline-flex;
+    }
+    body.dock-vertical.game-mode-active #btnDockExitGameMode {
+      width: 38px;
+      padding: 0;
+      justify-content: center;
+    }
+    body.dock-vertical.game-mode-active #btnDockExitGameMode .gm-exit-lbl {
+      display: none;
+    }
   </style>
 </head>
 <body class="theme-sill">
+  <button type="button" id="dockGameHandle" title="Game Mode Active — Hover to reveal Dock" aria-label="Reveal Dock in Game Mode">
+    <span class="gm-handle-bar" aria-hidden="true"></span>
+  </button>
   <nav id="bottomDock" aria-label="Juno OS Floating Dock">
     <canvas class="refract-bg refract-hidden" id="dockOpticsCanvas" aria-hidden="true"></canvas>
     <div class="dock-section">
-      <button type="button" class="dock-weather" id="btnWeatherThemes" title="Themes &amp; Weather">
+      <button type="button" class="dock-weather" id="btnWeatherThemes" title="Weather">
         <i data-icon="cloud-sun" data-size="15"></i>
         <span class="dock-weather-lbl">29°</span>
       </button>
@@ -405,15 +487,15 @@
     <div class="dock-sep"></div>
 
     <div class="dock-section">
-      <button type="button" class="dock-brand-pill" id="btnJunoPanel" title="Juno Control Panel (Super)">
+      <button type="button" class="dock-brand-pill" id="btnJunoPanel" title="Control Panel">
         <span id="junoEmblemSlot" class="ico-wrap"></span>
         <span class="dock-brand-name">JUNO</span>
       </button>
-      <button type="button" class="dock-apps-btn" id="btnAppsPop" title="Juno Basic &amp; Studio Apps">
+      <button type="button" class="dock-apps-btn" id="btnAppsPop" title="Apps">
         <i data-icon="layout-grid" data-size="15"></i>
         <span class="dock-apps-lbl">Apps</span>
       </button>
-      <button type="button" class="dock-icon-btn" id="btnSearch" title="Spotlight Search" aria-label="Search">
+      <button type="button" class="dock-icon-btn" id="btnSearch" title="Search" aria-label="Search">
         <i data-icon="search" data-size="15"></i>
       </button>
     </div>
@@ -425,8 +507,12 @@
     <div class="dock-sep"></div>
 
     <div class="dock-section">
+      <button type="button" id="btnDockExitGameMode" title="Exit Juno Game Mode (Super+Shift+G)">
+        <i data-icon="gamepad" data-size="14"></i>
+        <span class="gm-exit-lbl">Game Mode · Exit</span>
+      </button>
       <button type="button" class="tray-btn" id="btnTrayPanel" title="Control Panel">
-        <span id="dockTimerCue" class="dock-timer-cue" title="Active Timer"></span>
+        <span id="dockTimerCue" class="dock-timer-cue"></span>
         <span class="tray-icons">
           <i data-icon="wifi" data-size="14" id="icoWifi"></i>
           <i data-icon="volume-2" data-size="14" id="icoVol"></i>
@@ -464,30 +550,90 @@
       refractionEnabled: true,
       refractionStrength: 78,
       prismFringe: 68,
-      causticRim: 80
+      causticRim: 80,
+      glassBlur: 14
     };
     let dockOpticsPayload = null;
     let dockOpticsResizeTimer = 0;
+    let dockGameMode = false;
+    let dockGameRevealed = false;
+    let dockCollapseTimer = 0;
     let lastWindowsJson = '';
     const tabClickHistory = new Map();
 
+    function applyDockContrast() {
+      const opt = dockOpticsPayload;
+      if (dockState.theme === 'glass_dynamic' && !dockState.isCompact && window.junoApplyGlassDynamic) {
+        const lum = opt && typeof opt.dockLum === 'number'
+          ? opt.dockLum
+          : (opt && typeof opt.avgLum === 'number' ? opt.avgLum : 0.22);
+        window.junoApplyGlassDynamic(lum, opt && opt.lightRgb);
+        return;
+      }
+      if (opt && (opt.source === 'cycle_24h' || dockState.wallpaperMode === 'cycle_24h')) {
+        document.body.classList.remove('theme-glass-dynamic');
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+        return;
+      }
+      if (
+        opt &&
+        ['photo', 'slideshow', 'solid', 'video'].includes(opt.source) &&
+        window.junoApplyWallpaperContrast
+      ) {
+        const lum = typeof opt.dockLum === 'number' ? opt.dockLum : opt.avgLum;
+        window.junoApplyWallpaperContrast(lum, dockState.theme);
+        return;
+      }
+      window.junoApplyTheme(dockState.isCompact && dockState.theme === 'glass_dynamic' ? 'sill' : dockState.theme);
+    }
+
+    function syncDockGameModeClasses() {
+      document.body.classList.toggle('game-mode-active', Boolean(dockGameMode));
+      document.body.classList.toggle('game-mode-collapsed', Boolean(dockGameMode && !dockGameRevealed));
+    }
+
+    function setDockRevealedInGameMode(revealed) {
+      if (!dockGameMode) return;
+      if (dockCollapseTimer) {
+        clearTimeout(dockCollapseTimer);
+        dockCollapseTimer = 0;
+      }
+      const next = Boolean(revealed);
+      if (next === dockGameRevealed) return;
+      dockGameRevealed = next;
+      syncDockGameModeClasses();
+      window.junoPostShell({ action: 'setDockGameReveal', revealed: next });
+      if (next) {
+        renderDockOptics();
+      }
+    }
+
     function renderDockOptics() {
       if (!window.junoRenderOpticalPanel || !dockOpticsPayload) return;
+      if (dockGameMode && !dockGameRevealed) return;
       const vertical = dockState.dockEdge === 'left' || dockState.dockEdge === 'right';
+      const isGlassDyn = !dockState.isCompact && dockState.theme === 'glass_dynamic';
       window.junoRenderOpticalPanel({
         panelEl: dockEl,
         canvasEl: dockOpticsCanvas,
         payload: dockOpticsPayload,
         region: window.junoRegionForDock(dockState.dockEdge, dockEl),
         radiusCss: vertical ? 24 : 26,
-        bevelCss: 6,
+        bevelCss: 14,
         options: {
-          enabled: dockState.refractionEnabled,
+          enabled: !dockState.isCompact && (isGlassDyn || dockState.refractionEnabled),
+          glassDynamic: isGlassDyn,
+          blurPx: dockState.glassBlur,
           strength: dockState.refractionStrength,
           prism: dockState.prismFringe,
           caustic: dockState.causticRim,
           isCompact: dockState.isCompact,
-          isLightTheme: document.body.classList.contains('theme-sill')
+          isLightTheme: document.body.classList.contains('theme-sill'),
+          onRegionLuminance: (regionLum, _isLight, lightRgb) => {
+            if (isGlassDyn && window.junoApplyGlassDynamic) {
+              window.junoApplyGlassDynamic(regionLum, lightRgb);
+            }
+          }
         }
       });
     }
@@ -601,11 +747,22 @@
       const st = (payload && payload.state) || {};
       const tel = (payload && payload.telemetry) || {};
       dockState = Object.assign({}, dockState, st);
-      if (dockState.wallpaperMode === 'cycle_24h') {
-        window.junoApplyDynamicPalette(window.junoSample24hCycle());
-      } else {
-        window.junoApplyTheme(dockState.theme);
+      if (payload && payload.optics) {
+        dockOpticsPayload = payload.optics;
       }
+      if (payload && typeof payload.gameMode === 'boolean') {
+        const nextGm = Boolean(payload.gameMode);
+        if (nextGm !== dockGameMode) {
+          dockGameMode = nextGm;
+          dockGameRevealed = false;
+          if (dockCollapseTimer) {
+            clearTimeout(dockCollapseTimer);
+            dockCollapseTimer = 0;
+          }
+        }
+        syncDockGameModeClasses();
+      }
+      applyDockContrast();
       const vertical = dockState.dockEdge === 'left' || dockState.dockEdge === 'right';
       document.body.classList.toggle('dock-vertical', vertical);
 
@@ -616,9 +773,6 @@
       if (payload && Array.isArray(payload.windows)) {
         renderWindowTabs(payload.windows);
       }
-      if (payload && payload.optics) {
-        dockOpticsPayload = payload.optics;
-      }
       updateDockClock();
       renderDockOptics();
     };
@@ -626,11 +780,7 @@
     window.__junoSyncOptics = function (opt) {
       if (!opt) return;
       dockOpticsPayload = opt;
-      if (opt.source === 'cycle_24h' || dockState.wallpaperMode === 'cycle_24h') {
-        window.junoApplyDynamicPalette(window.junoSample24hCycle());
-      } else if (opt.source === 'photo' || opt.source === 'slideshow' || opt.source === 'solid') {
-        window.junoApplyTheme(opt.isLight ? 'sill' : (window.JUNO_THEMES[dockState.theme] && !window.JUNO_THEMES[dockState.theme].light ? dockState.theme : 'cool'));
-      }
+      applyDockContrast();
       renderDockOptics();
     };
 
@@ -649,7 +799,7 @@
       const tip = String(tooltip || '').trim();
       if (cue) {
         cue.textContent = clean;
-        cue.title = tip || (clean ? `Timer: ${clean} left` : 'Active Timer');
+        cue.title = tip || (clean ? `Timer: ${clean} left` : '');
         cue.classList.toggle('active', Boolean(clean));
       }
       if (trayBtn) {
@@ -671,6 +821,34 @@
     });
     document.getElementById('btnSearch').addEventListener('click', () => {
       window.junoPostShell({ action: 'toggleSearch' });
+    });
+
+    const gmHandleEl = document.getElementById('dockGameHandle');
+    gmHandleEl.addEventListener('mouseenter', () => setDockRevealedInGameMode(true));
+    gmHandleEl.addEventListener('click', () => setDockRevealedInGameMode(true));
+    dockEl.addEventListener('mouseenter', () => {
+      if (dockCollapseTimer) {
+        clearTimeout(dockCollapseTimer);
+        dockCollapseTimer = 0;
+      }
+    });
+    dockEl.addEventListener('mouseleave', () => {
+      if (!dockGameMode || !dockGameRevealed) return;
+      if (dockCollapseTimer) clearTimeout(dockCollapseTimer);
+      dockCollapseTimer = setTimeout(() => {
+        dockCollapseTimer = 0;
+        setDockRevealedInGameMode(false);
+      }, 240);
+    });
+    document.getElementById('btnDockExitGameMode').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      window.junoPostShell({ action: 'systemAction', kind: 'gameMode', value: false });
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && dockGameMode && dockGameRevealed) {
+        ev.preventDefault();
+        setDockRevealedInGameMode(false);
+      }
     });
 
     window.junoApplyTheme('sill');

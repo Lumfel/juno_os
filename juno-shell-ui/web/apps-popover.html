@@ -23,6 +23,8 @@
 
     /* Grouped Apps Frosted Liquid Glass Pop-out (crisp 0.8px hairline only, zero inset rim glow) */
     #appsPopover {
+      position: relative;
+      overflow: hidden;
       width: 100%;
       border-radius: 22px;
       padding: 15px 16px 16px;
@@ -70,6 +72,8 @@
     }
 
     .group-block {
+      position: relative;
+      z-index: 2;
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -143,43 +147,39 @@
   </style>
 </head>
 <body class="theme-sill edge-bottom">
-  <section id="appsPopover" role="dialog" aria-label="Juno Applications">
-    <div class="pop-head">
-      <span class="pop-title">
-        <span id="popEmblem" class="ico-wrap"></span>
-        <span>Applications</span>
-      </span>
-      <button type="button" class="icon-btn" id="btnCloseApps" title="Close (Esc)" aria-label="Close">
-        <i data-icon="x" data-size="14"></i>
-      </button>
-    </div>
-
+  <section id="appsPopover" role="dialog" aria-label="Apps">
+    <canvas class="refract-bg refract-hidden" id="appsOpticsCanvas" aria-hidden="true"></canvas>
     <div class="group-block">
-      <span class="group-lbl">Juno Basic</span>
+      <div class="pop-head">
+        <span class="group-lbl">Juno Basic</span>
+        <button type="button" class="icon-btn" id="btnCloseApps" title="Close" aria-label="Close">
+          <i data-icon="x" data-size="14"></i>
+        </button>
+      </div>
       <div class="app-grid">
         <button type="button" class="app-tile" data-app="chat">
           <span class="app-ico"><i data-icon="message-circle" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Chat</span><span class="app-sub">Assistant</span></span>
+          <span class="app-meta"><span class="app-name">Chat</span></span>
         </button>
         <button type="button" class="app-tile" data-app="files">
           <span class="app-ico"><i data-icon="folder" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Files</span><span class="app-sub">Explorer</span></span>
+          <span class="app-meta"><span class="app-name">Files</span></span>
         </button>
         <button type="button" class="app-tile" data-app="terminal">
           <span class="app-ico"><i data-icon="terminal" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Terminal</span><span class="app-sub">bash · jn CLI</span></span>
+          <span class="app-meta"><span class="app-name">Terminal</span></span>
         </button>
         <button type="button" class="app-tile" data-app="monitor">
           <span class="app-ico"><i data-icon="activity" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Task Manager</span><span class="app-sub">Live /proc</span></span>
+          <span class="app-meta"><span class="app-name">Task Manager</span></span>
         </button>
         <button type="button" class="app-tile" data-app="browser">
           <span class="app-ico"><i data-icon="globe" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Zen Browser</span><span class="app-sub">Wayland Web</span></span>
+          <span class="app-meta"><span class="app-name">Zen Browser</span></span>
         </button>
         <button type="button" class="app-tile" data-app="workspace">
           <span class="app-ico"><i data-icon="layers" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Notes &amp; Tasks</span><span class="app-sub">Workspace</span></span>
+          <span class="app-meta"><span class="app-name">Notes &amp; Tasks</span></span>
         </button>
       </div>
     </div>
@@ -189,27 +189,27 @@
       <div class="app-grid">
         <button type="button" class="app-tile" data-app="word">
           <span class="app-ico"><i data-icon="file-text" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Juno Word</span><span class="app-sub">Documents</span></span>
+          <span class="app-meta"><span class="app-name">Juno Word</span></span>
         </button>
         <button type="button" class="app-tile" data-app="slides">
           <span class="app-ico"><i data-icon="presentation" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Juno Slides</span><span class="app-sub">Decks &amp; Morph</span></span>
+          <span class="app-meta"><span class="app-name">Juno Slides</span></span>
         </button>
         <button type="button" class="app-tile" data-app="gallery">
           <span class="app-ico"><i data-icon="images" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Gallery</span><span class="app-sub">3D Museum</span></span>
+          <span class="app-meta"><span class="app-name">Gallery</span></span>
         </button>
         <button type="button" class="app-tile" data-app="storyboard">
           <span class="app-ico"><i data-icon="book-open" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Storyboard</span><span class="app-sub">Progression</span></span>
+          <span class="app-meta"><span class="app-name">Storyboard</span></span>
         </button>
         <button type="button" class="app-tile" data-app="piano">
           <span class="app-ico"><i data-icon="music" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Piano Studio</span><span class="app-sub">Orchestra</span></span>
+          <span class="app-meta"><span class="app-name">Piano Studio</span></span>
         </button>
         <button type="button" class="app-tile" data-app="devifer">
           <span class="app-ico"><i data-icon="code" data-size="16"></i></span>
-          <span class="app-meta"><span class="app-name">Devifer</span><span class="app-sub">Workbench</span></span>
+          <span class="app-meta"><span class="app-name">Devifer</span></span>
         </button>
       </div>
     </div>
@@ -217,11 +217,89 @@
 
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
+  <script src="shared/optics.js"></script>
   <script>
     window.junoRenderIcons();
-    document.getElementById('popEmblem').innerHTML = window.junoClamPearlSvg(17);
 
     const popEl = document.getElementById('appsPopover');
+    const appsOpticsCanvas = document.getElementById('appsOpticsCanvas');
+    let appsState = {
+      theme: 'sill',
+      wallpaperMode: 'theme',
+      dockEdge: 'bottom',
+      isCompact: false,
+      refractionEnabled: true,
+      refractionStrength: 78,
+      prismFringe: 68,
+      causticRim: 80,
+      glassBlur: 14
+    };
+    let appsOpticsPayload = null;
+    let appsOpticsResizeTimer = 0;
+
+    function applyAppsContrast() {
+      const opt = appsOpticsPayload;
+      if (appsState.theme === 'glass_dynamic' && !appsState.isCompact && window.junoApplyGlassDynamic) {
+        const lum = opt && typeof opt.clockLum === 'number'
+          ? opt.clockLum
+          : (opt && typeof opt.avgLum === 'number' ? opt.avgLum : 0.22);
+        window.junoApplyGlassDynamic(lum, opt && opt.lightRgb);
+        return;
+      }
+      if (appsState.wallpaperMode === 'cycle_24h' || (opt && opt.source === 'cycle_24h')) {
+        document.body.classList.remove('theme-glass-dynamic');
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+        return;
+      }
+      if (
+        opt &&
+        ['photo', 'slideshow', 'solid', 'video'].includes(opt.source) &&
+        window.junoApplyWallpaperContrast
+      ) {
+        const lum = typeof opt.clockLum === 'number' ? opt.clockLum : opt.avgLum;
+        window.junoApplyWallpaperContrast(lum, appsState.theme);
+        return;
+      }
+      window.junoApplyTheme(appsState.isCompact && appsState.theme === 'glass_dynamic' ? 'sill' : appsState.theme);
+    }
+
+    function renderAppsOptics() {
+      if (!window.junoRenderOpticalPanel || !appsOpticsPayload) return;
+      const isGlassDyn = !appsState.isCompact && appsState.theme === 'glass_dynamic';
+      window.junoRenderOpticalPanel({
+        panelEl: popEl,
+        canvasEl: appsOpticsCanvas,
+        payload: appsOpticsPayload,
+        region: window.junoRegionForAppsPopover(appsState.dockEdge, popEl),
+        radiusCss: 22,
+        bevelCss: 16,
+        options: {
+          enabled: !appsState.isCompact && (isGlassDyn || appsState.refractionEnabled),
+          glassDynamic: isGlassDyn,
+          blurPx: appsState.glassBlur,
+          strength: appsState.refractionStrength,
+          prism: appsState.prismFringe,
+          caustic: appsState.causticRim,
+          isCompact: appsState.isCompact,
+          isLightTheme: document.body.classList.contains('theme-sill'),
+          onRegionLuminance: (regionLum, _isLight, lightRgb) => {
+            if (isGlassDyn && window.junoApplyGlassDynamic) {
+              window.junoApplyGlassDynamic(regionLum, lightRgb);
+            }
+          }
+        }
+      });
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (appsOpticsResizeTimer) clearTimeout(appsOpticsResizeTimer);
+        appsOpticsResizeTimer = setTimeout(() => {
+          appsOpticsResizeTimer = 0;
+          renderAppsOptics();
+        }, 45);
+      }).observe(popEl);
+    }
 
     window.__junoAppsPrepareIn = function () {
       popEl.classList.remove('is-open', 'is-closing');
@@ -230,6 +308,8 @@
 
     window.__junoAppsAnimateIn = function () {
       popEl.classList.remove('is-closing');
+      applyAppsContrast();
+      renderAppsOptics();
       requestAnimationFrame(() => requestAnimationFrame(() => popEl.classList.add('is-open')));
     };
 
@@ -240,10 +320,22 @@
 
     window.__junoSyncState = function (payload) {
       const st = (payload && payload.state) || {};
-      if (st.theme) window.junoApplyTheme(st.theme);
-      const edge = st.dockEdge || 'bottom';
+      appsState = Object.assign({}, appsState, st);
+      if (payload && payload.optics) {
+        appsOpticsPayload = payload.optics;
+      }
+      const edge = appsState.dockEdge || 'bottom';
       document.body.classList.remove('edge-bottom', 'edge-top', 'edge-left', 'edge-right');
       document.body.classList.add(`edge-${edge}`);
+      applyAppsContrast();
+      renderAppsOptics();
+    };
+
+    window.__junoSyncOptics = function (opt) {
+      if (!opt) return;
+      appsOpticsPayload = opt;
+      applyAppsContrast();
+      renderAppsOptics();
     };
 
     document.querySelectorAll('.app-tile[data-app]').forEach((btn) => {

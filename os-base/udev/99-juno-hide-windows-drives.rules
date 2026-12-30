@@ -8,14 +8,19 @@
 #     sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=block
 # - Verify with: lsblk -f && udisksctl dump | grep -E "Device:|HintIgnore"
 
-# Only evaluate block partition events
+# Only evaluate block partition events (Android MTP uses SUBSYSTEM=="usb", never matched here)
 SUBSYSTEM!="block", GOTO="juno_hide_windows_end"
 ENV{DEVTYPE}!="partition", GOTO="juno_hide_windows_end"
 
-# Never hide Juno OS USB-attached drives here (External Drive 2 boots over USB 3.0+ as ext4)
+# Never hide external USB drives, USB flash sticks, USB SD readers, or removable SD/MMC cards
+# (External Drive 2 boots over USB 3.0+ as ext4; external USB storage & SD readers mount normally)
 ENV{ID_BUS}=="usb", GOTO="juno_hide_windows_end"
+SUBSYSTEMS=="usb", GOTO="juno_hide_windows_end"
+ATTRS{removable}=="1", GOTO="juno_hide_windows_end"
+ENV{ID_DRIVE_FLASH_SD}=="1", GOTO="juno_hide_windows_end"
+ENV{ID_DRIVE_MEDIA_FLASH_SD}=="1", GOTO="juno_hide_windows_end"
 
-# Hide all internal NTFS partitions (SATA / NVMe / eMMC)
+# Hide all internal non-removable NTFS partitions (NVMe / SATA / internal eMMC)
 ENV{ID_FS_TYPE}=="ntfs", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
 
 # Hide internal BitLocker-encrypted Windows volumes

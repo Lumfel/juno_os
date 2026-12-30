@@ -104,7 +104,7 @@
     <canvas class="refract-bg refract-hidden" id="spotOpticsCanvas" aria-hidden="true"></canvas>
     <div class="spotlight-input-wrap">
       <i data-icon="search" data-size="17" style="color:var(--muted);"></i>
-      <input type="text" class="spotlight-input" id="spotInput" placeholder="Search Juno apps, files, jn CLI commands, themes..." autocomplete="off" />
+      <input type="text" class="spotlight-input" id="spotInput" placeholder="Search apps, files, and commands" autocomplete="off" />
       <button type="button" class="icon-btn" id="btnClose" aria-label="Close"><i data-icon="x" data-size="15"></i></button>
     </div>
     <div class="spotlight-results" id="spotResults"></div>
@@ -117,20 +117,20 @@
     window.junoRenderIcons();
 
     const STATIC_CATALOG = [
-      { label: 'Juno Chat', hint: 'Juno Basic · Assistant', icon: 'message-circle', run: () => window.junoPostShell({ action: 'launch', app: 'chat' }) },
-      { label: 'Files', hint: 'Juno Basic · Explorer', icon: 'folder', run: () => window.junoPostShell({ action: 'launch', app: 'files' }) },
-      { label: 'Terminal', hint: 'Juno Basic · bash & jn CLI', icon: 'terminal', run: () => window.junoPostShell({ action: 'launch', app: 'terminal' }) },
-      { label: 'Task Manager', hint: 'Juno Basic · Live /proc', icon: 'activity', run: () => window.junoPostShell({ action: 'launch', app: 'monitor' }) },
-      { label: 'Zen Browser', hint: 'Juno Basic · Default Browser', icon: 'globe', run: () => window.junoPostShell({ action: 'launch', app: 'browser' }) },
-      { label: 'Notes & Tasks', hint: 'Juno Basic · Workspace', icon: 'layers', run: () => window.junoPostShell({ action: 'launch', app: 'workspace' }) },
-      { label: 'Juno Word', hint: 'Juno Studio · Documents', icon: 'file-text', run: () => window.junoPostShell({ action: 'launch', app: 'word' }) },
-      { label: 'Juno Slides', hint: 'Juno Studio · Decks', icon: 'presentation', run: () => window.junoPostShell({ action: 'launch', app: 'slides' }) },
-      { label: 'Juno Gallery', hint: 'Juno Studio · 3D Museum', icon: 'images', run: () => window.junoPostShell({ action: 'launch', app: 'gallery' }) },
-      { label: 'Juno Storyboard', hint: 'Juno Studio · Progression', icon: 'book-open', run: () => window.junoPostShell({ action: 'launch', app: 'storyboard' }) },
-      { label: 'Juno Piano Studio', hint: 'Juno Studio · Orchestra', icon: 'music', run: () => window.junoPostShell({ action: 'launch', app: 'piano' }) },
-      { label: 'Devifer', hint: 'Juno Studio · Code Workbench', icon: 'code', run: () => window.junoPostShell({ action: 'launch', app: 'devifer' }) },
-      { label: 'Screenshot', hint: 'System · grim', icon: 'crop', run: () => { window.junoPostShell({ action: 'hideSearch' }); window.junoPostShell({ action: 'systemAction', kind: 'screenshot' }); } },
-      { label: 'Lock Screen', hint: 'System · PAM Lock', icon: 'lock', run: () => window.junoPostShell({ action: 'launch', app: 'lock' }) },
+      { label: 'Juno Chat', hint: 'App', icon: 'message-circle', run: () => window.junoPostShell({ action: 'launch', app: 'chat' }) },
+      { label: 'Files', hint: 'App', icon: 'folder', run: () => window.junoPostShell({ action: 'launch', app: 'files' }) },
+      { label: 'Terminal', hint: 'App', icon: 'terminal', run: () => window.junoPostShell({ action: 'launch', app: 'terminal' }) },
+      { label: 'Task Manager', hint: 'App', icon: 'activity', run: () => window.junoPostShell({ action: 'launch', app: 'monitor' }) },
+      { label: 'Zen Browser', hint: 'App', icon: 'globe', run: () => window.junoPostShell({ action: 'launch', app: 'browser' }) },
+      { label: 'Notes & Tasks', hint: 'App', icon: 'layers', run: () => window.junoPostShell({ action: 'launch', app: 'workspace' }) },
+      { label: 'Juno Word', hint: 'App', icon: 'file-text', run: () => window.junoPostShell({ action: 'launch', app: 'word' }) },
+      { label: 'Juno Slides', hint: 'App', icon: 'presentation', run: () => window.junoPostShell({ action: 'launch', app: 'slides' }) },
+      { label: 'Juno Gallery', hint: 'App', icon: 'images', run: () => window.junoPostShell({ action: 'launch', app: 'gallery' }) },
+      { label: 'Juno Storyboard', hint: 'App', icon: 'book-open', run: () => window.junoPostShell({ action: 'launch', app: 'storyboard' }) },
+      { label: 'Juno Piano Studio', hint: 'App', icon: 'music', run: () => window.junoPostShell({ action: 'launch', app: 'piano' }) },
+      { label: 'Devifer', hint: 'App', icon: 'code', run: () => window.junoPostShell({ action: 'launch', app: 'devifer' }) },
+      { label: 'Screenshot', hint: 'System', icon: 'crop', run: () => { window.junoPostShell({ action: 'hideSearch' }); window.junoPostShell({ action: 'systemAction', kind: 'screenshot' }); } },
+      { label: 'Lock Screen', hint: 'System', icon: 'lock', run: () => window.junoPostShell({ action: 'launch', app: 'lock' }) },
       ...window.JUNO_THEME_ORDER.map((k) => {
         const t = window.JUNO_THEMES[k];
         return {
@@ -161,26 +161,57 @@
       refractionEnabled: true,
       refractionStrength: 78,
       prismFringe: 68,
-      causticRim: 80
+      causticRim: 80,
+      glassBlur: 14
     };
     let spotOpticsPayload = null;
 
+    function applySpotContrast() {
+      const opt = spotOpticsPayload;
+      if (spotState.theme === 'glass_dynamic' && !spotState.isCompact && window.junoApplyGlassDynamic) {
+        const lum = opt && typeof opt.clockLum === 'number'
+          ? opt.clockLum
+          : (opt && typeof opt.avgLum === 'number' ? opt.avgLum : 0.22);
+        window.junoApplyGlassDynamic(lum, opt && opt.lightRgb);
+        return;
+      }
+      if (spotState.wallpaperMode === 'cycle_24h' || (opt && opt.source === 'cycle_24h')) {
+        document.body.classList.remove('theme-glass-dynamic');
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+        return;
+      }
+      if (opt && ['photo', 'slideshow', 'solid', 'video'].includes(opt.source) && window.junoApplyWallpaperContrast) {
+        const lum = typeof opt.clockLum === 'number' ? opt.clockLum : opt.avgLum;
+        window.junoApplyWallpaperContrast(lum, spotState.theme);
+        return;
+      }
+      window.junoApplyTheme(spotState.isCompact && spotState.theme === 'glass_dynamic' ? 'sill' : spotState.theme);
+    }
+
     function renderSpotOptics() {
       if (!window.junoRenderOpticalPanel || !spotOpticsPayload) return;
+      const isGlassDyn = !spotState.isCompact && spotState.theme === 'glass_dynamic';
       window.junoRenderOpticalPanel({
         panelEl: boxEl,
         canvasEl: spotOpticsCanvas,
         payload: spotOpticsPayload,
         region: window.junoRegionForSpotlight(),
         radiusCss: 22,
-        bevelCss: 7,
+        bevelCss: 14,
         options: {
-          enabled: spotState.refractionEnabled,
+          enabled: !spotState.isCompact && (isGlassDyn || spotState.refractionEnabled),
+          glassDynamic: isGlassDyn,
+          blurPx: spotState.glassBlur,
           strength: spotState.refractionStrength,
           prism: spotState.prismFringe,
           caustic: spotState.causticRim,
           isCompact: spotState.isCompact,
-          isLightTheme: document.body.classList.contains('theme-sill')
+          isLightTheme: document.body.classList.contains('theme-sill'),
+          onRegionLuminance: (regionLum, _isLight, lightRgb) => {
+            if (isGlassDyn && window.junoApplyGlassDynamic) {
+              window.junoApplyGlassDynamic(regionLum, lightRgb);
+            }
+          }
         }
       });
     }
@@ -222,18 +253,14 @@
     window.__junoSyncState = function (payload) {
       const st = (payload && payload.state) || {};
       spotState = Object.assign({}, spotState, st);
-      if (spotState.wallpaperMode === 'cycle_24h') {
-        window.junoApplyDynamicPalette(window.junoSample24hCycle());
-      } else if (spotState.theme) {
-        window.junoApplyTheme(spotState.theme);
-      }
       if (payload && payload.optics) {
         spotOpticsPayload = payload.optics;
       }
+      applySpotContrast();
       if (payload && Array.isArray(payload.jnCommands)) {
         dynamicJnItems = payload.jnCommands.map((c) => ({
           label: c.trigger,
-          hint: `jn CLI · ${c.description || c.category || 'command'}`,
+          hint: c.description || c.category || 'Command',
           icon: 'terminal',
           run: () => window.junoPostShell({ action: 'runTerminalCommand', command: c.trigger })
         }));
@@ -241,7 +268,7 @@
       if (payload && Array.isArray(payload.quickFiles)) {
         dynamicFileItems = payload.quickFiles.map((f) => ({
           label: f.name,
-          hint: `File · ${f.displayPath}`,
+          hint: 'File',
           icon: f.isDir ? 'folder' : 'file-text',
           run: () => window.junoPostShell({ action: 'openPath', path: f.path })
         }));
@@ -253,11 +280,7 @@
     window.__junoSyncOptics = function (opt) {
       if (!opt) return;
       spotOpticsPayload = opt;
-      if (opt.source === 'cycle_24h' || spotState.wallpaperMode === 'cycle_24h') {
-        window.junoApplyDynamicPalette(window.junoSample24hCycle());
-      } else if (opt.source === 'photo' || opt.source === 'slideshow' || opt.source === 'solid') {
-        window.junoApplyTheme(opt.isLight ? 'sill' : (window.JUNO_THEMES[spotState.theme] && !window.JUNO_THEMES[spotState.theme].light ? spotState.theme : 'cool'));
-      }
+      applySpotContrast();
       renderSpotOptics();
     };
 

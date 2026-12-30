@@ -104,6 +104,16 @@ def parse_ls_remote_branch(ls_remote_output: str, branch: str) -> str | None:
     return None
 
 
+def find_vendor_juno_v2_paths(changed_paths: Iterable[str]) -> list[str]:
+    """Return any changed git paths that touch read-only `vendor/juno_v2`."""
+    offending: list[str] = []
+    for raw in changed_paths:
+        p = str(raw or "").strip().replace("\\", "/").lstrip("./")
+        if p == "vendor/juno_v2" or p.startswith("vendor/juno_v2/"):
+            offending.append(p)
+    return offending
+
+
 def detect_changed_layers(changed_paths: Iterable[str]) -> dict[str, list[str]]:
     """Map changed git file paths to affected Juno OS deployment layers."""
     layers: dict[str, list[str]] = {
@@ -427,6 +437,25 @@ def _is_timeshift_unconfigured_output(stdout: str, stderr: str) -> bool:
     return any(m in combined for m in markers)
 
 
+def _attempt_auto_rollback(snapshot_name: str, ops: UpdateOps) -> dict[str, Any]:
+    """Automatically invoke Timeshift restore when a post-snapshot update step fails."""
+    rb = run_rollback(snapshot=snapshot_name, confirm=True, dry_run=False, ops=ops)
+    if rb.get("ok"):
+        msg = f"Automatic Timeshift rollback to '{snapshot_name}' succeeded."
+    else:
+        detail = rb.get("error") or f"rc={rb.get('returncode')}"
+        msg = f"CRITICAL: Automatic Timeshift rollback to '{snapshot_name}' FAILED ({detail})."
+    return {
+        "attempted": True,
+        "ok": bool(rb.get("ok", False)),
+        "snapshot": snapshot_name,
+        "command": rb.get("command", []),
+        "returncode": rb.get("returncode"),
+        "error": rb.get("error", ""),
+        "message": msg,
+    }
+
+
 def apply_updates(
     *,
     channel: str = "stable",
@@ -493,6 +522,22 @@ def apply_updates(
         }
 
     changed_files = [ln.strip() for ln in diff_out.splitlines() if ln.strip()]
+
+    # Hard P0 Guardrail: NEVER touch or submodule-update read-only `vendor/juno_v2`
+    vendor_paths = find_vendor_juno_v2_paths(changed_files)
+    if vendor_paths:
+        return {
+            "ok": False,
+            "dry_run": dry_run,
+            "vendor_violation": True,
+            "vendor_paths": vendor_paths,
+            "error": (
+                "Aborting update: incoming changes touch read-only vendor/juno_v2 "
+                f"({', '.join(vendor_paths)}). vendor/juno_v2 must never be modified."
+            ),
+            "warnings": warnings,
+        }
+
     changed_layers = detect_changed_layers(changed_files)
     deploy_steps = build_deploy_plan(changed_layers, repo, with_system=with_system)
     os_base_review = list(changed_layers.get("os-base", []))
@@ -544,10 +589,24 @@ def apply_updates(
             "warnings": warnings,
         }
 
-    # 4. Rollback-first safety: when timeshift is installed, snapshot failure MUST abort
+    # 4. Rollback-first safety: missing `timeshift` OR failed snapshot creation is a hard abort
     #    before `git merge` unless `--allow-no-snapshot` was explicitly passed.
     created_snapshot = ""
-    if op.which("timeshift"):
+    if not op.which("timeshift"):
+        if not allow_no_snapshot:
+            return {
+                "ok": False,
+                "dry_run": False,
+                "snapshot_failed": True,
+                "timeshift_missing": True,
+                "error": (
+                    "timeshift is not installed; aborting update before git merge. "
+                    "Install timeshift or pass --allow-no-snapshot to override."
+                ),
+                "warnings": warnings,
+            }
+        warnings.append("timeshift not installed; snapshot bypassed via --allow-no-snapshot.")
+    else:
         rc_ts, ts_out, ts_err = op.run_cmd(
             ["sudo", "timeshift", "--create", "--comments", snapshot_name, "--tags", "O"],
             repo,
@@ -578,23 +637,32 @@ def apply_updates(
                     "warnings": warnings,
                 }
             warnings.append(f"Timeshift snapshot bypassed via --allow-no-snapshot ({detail})")
-    else:
-        warnings.append("timeshift not installed; skipping pre-update rsync snapshot.")
 
-    # 5. Fast-forward git repo cleanly (never destructive reset; never writes vendor/juno_v2)
+    # 5. Fast-forward git repo cleanly (never destructive reset; never runs git submodule update on vendor/juno_v2)
     if changed_files:
         rc_merge, _, merge_err = op.run_cmd(["git", "merge", "--ff-only", target_ref], repo, 30.0)
         if rc_merge != 0:
+            base_err = merge_err or f"git merge --ff-only {target_ref} failed"
+            if created_snapshot:
+                rb_info = _attempt_auto_rollback(created_snapshot, op)
+                full_err = f"{base_err} | {rb_info['message']}"
+            else:
+                rb_info = {
+                    "attempted": False,
+                    "ok": False,
+                    "snapshot": "",
+                    "message": "Rollback not run (no pre-update snapshot created).",
+                }
+                full_err = f"{base_err} | {rb_info['message']}"
             return {
                 "ok": False,
-                "error": merge_err or f"git merge --ff-only {target_ref} failed",
+                "error": full_err,
                 "pre_update_snapshot": created_snapshot,
+                "rollback": rb_info,
                 "warnings": warnings,
             }
-        if any(f == "vendor/juno_v2" or f.startswith("vendor/juno_v2/") for f in changed_files):
-            op.run_cmd(["git", "submodule", "update", "--init", "vendor/juno_v2"], repo, 60.0)
 
-    # 6. Execute ONLY deploy steps for changed layers
+    # 6. Execute ONLY deploy steps for changed layers (auto-restoring snapshot if any step fails)
     executed_steps: list[dict[str, Any]] = []
     for step in deploy_steps:
         if step["layer"] == "system-flatpak" and not op.which("flatpak"):
@@ -610,10 +678,23 @@ def apply_updates(
             }
         )
         if rc_step != 0:
+            base_err = f"Deploy step '{step['layer']}' failed (rc={rc_step}): {err_s}"
+            if created_snapshot:
+                rb_info = _attempt_auto_rollback(created_snapshot, op)
+                full_err = f"{base_err} | {rb_info['message']}"
+            else:
+                rb_info = {
+                    "attempted": False,
+                    "ok": False,
+                    "snapshot": "",
+                    "message": "Rollback not run (no pre-update snapshot created).",
+                }
+                full_err = f"{base_err} | {rb_info['message']}"
             return {
                 "ok": False,
-                "error": f"Deploy step '{step['layer']}' failed (rc={rc_step}): {err_s}",
+                "error": full_err,
                 "pre_update_snapshot": created_snapshot,
+                "rollback": rb_info,
                 "executed_steps": executed_steps,
                 "os_base_review": os_base_review,
                 "warnings": warnings,

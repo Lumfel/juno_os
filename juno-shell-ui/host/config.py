@@ -33,6 +33,12 @@ VALID_THEMES: tuple[str, ...] = (
     "cherry",
 )
 
+GLASS_DYNAMIC_THEME = "glass_dynamic"
+VALID_SHELL_THEMES: tuple[str, ...] = (*VALID_THEMES, GLASS_DYNAMIC_THEME)
+GLASS_BLUR_MIN = 0
+GLASS_BLUR_MAX = 28
+GLASS_BLUR_DEFAULT = 14
+
 VALID_ORIENTATIONS: tuple[str, ...] = ("original", "central", "top_center")
 VALID_DOCK_EDGES: tuple[str, ...] = ("bottom", "top", "left", "right")
 VALID_ICON_SIZES: tuple[str, ...] = ("small", "medium", "large")
@@ -169,6 +175,56 @@ def runtime_hardware_profile_paths(
     ]
 
 
+def parse_env_file_vars(path: Path) -> dict[str, str]:
+    """Parse `KEY=VALUE` / `export KEY="VALUE"` lines from a `hardware-profile.env` file."""
+    if not path.is_file():
+        return {}
+    out: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if s.startswith("export "):
+                s = s[len("export ") :].strip()
+            if "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            key = k.strip()
+            val = v.strip().strip('"').strip("'")
+            if key:
+                out[key] = val
+    except OSError:
+        return {}
+    return out
+
+
+def load_runtime_hardware_env(
+    environ: Mapping[str, str] | None = None,
+    *,
+    env_paths: list[Path] | None = None,
+) -> dict[str, str]:
+    """Read `$XDG_RUNTIME_DIR/juno/hardware-profile.env` (or `/run/user/$UID/...`, falling back to `/etc/juno/`)."""
+    env = os.environ if environ is None else environ
+    candidates: list[Path] = []
+    if env_paths is not None:
+        candidates.extend(env_paths)
+    else:
+        rt = env.get("XDG_RUNTIME_DIR", "").strip()
+        if rt and Path(rt).is_absolute():
+            candidates.append(Path(rt) / "juno" / "hardware-profile.env")
+        if environ is None:
+            if hasattr(os, "getuid"):
+                candidates.append(Path(f"/run/user/{os.getuid()}/juno/hardware-profile.env"))
+            candidates.append(Path("/etc/juno/hardware-profile.env"))
+
+    for cand in candidates:
+        parsed = parse_env_file_vars(cand)
+        if parsed:
+            return parsed
+    return {}
+
+
 def sanitize_child_env(
     base_env: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
@@ -181,6 +237,43 @@ def sanitize_child_env(
         if key.startswith("WEBKIT_DISABLE_"):
             continue
         cleaned[key] = val
+    return cleaned
+
+
+def build_child_app_env(
+    base_env: Mapping[str, str] | None = None,
+    *,
+    hw_profile: str | None = None,
+    env_paths: list[Path] | None = None,
+) -> dict[str, str]:
+    """Build sanitized child app environment with profile-correct GTK4 renderer vars.
+
+    - Strips `LD_PRELOAD` and `WEBKIT_DISABLE_*` so layer-shell preloads never leak into apps.
+    - `virtualbox`: exports `GSK_RENDERER=cairo`, `LIBGL_ALWAYS_SOFTWARE=1`, and `GTK_A11Y=none`
+      so pure GTK4 apps (Nautilus/`Home`, `xdg-desktop-portal-gtk`, Thunar) render visibly instead
+      of opening blank solid-white panes on VirtualBox VMSVGA.
+    - `full_victus` & `celeron_compact`: exports `GSK_RENDERER=ngl` and `GTK_A11Y=none` WITHOUT
+      `LIBGL_ALWAYS_SOFTWARE`, preserving native hardware GPU rendering.
+    """
+    cleaned = sanitize_child_env(base_env)
+    hw_vars = load_runtime_hardware_env(cleaned, env_paths=env_paths)
+    for k, v in hw_vars.items():
+        cleaned.setdefault(k, v)
+
+    prof = (
+        hw_profile
+        or hw_vars.get("JUNO_HARDWARE_PROFILE")
+        or cleaned.get("JUNO_HARDWARE_PROFILE")
+        or (load_hardware_info().profile if env_paths is None and base_env is None else "full_victus")
+    ).strip().lower()
+
+    cleaned["GTK_A11Y"] = cleaned.get("GTK_A11Y") or "none"
+    if prof == "virtualbox":
+        cleaned["LIBGL_ALWAYS_SOFTWARE"] = "1"
+        cleaned["GSK_RENDERER"] = "cairo"
+    else:
+        cleaned.pop("LIBGL_ALWAYS_SOFTWARE", None)
+        cleaned["GSK_RENDERER"] = "ngl"
     return cleaned
 
 
@@ -320,6 +413,7 @@ class ShellState:
     refraction_strength: int = 78
     prism_fringe: int = 68
     caustic_rim: int = 80
+    glass_blur: int = GLASS_BLUR_DEFAULT
     # Boot settings mirror (~/.config/juno/boot.toml)
     boot_enabled: bool = True
     final_landing_theme: str = "sill"
@@ -342,13 +436,9 @@ class ShellState:
             "isVirtualBox": self.is_virtualbox,
             "filmGrain": self.film_grain,
             "backgroundMotion": "off" if self.is_compact else self.background_motion,
-            "wallpaperMode": (
-                "theme"
-                if (self.is_compact and self.wallpaper_mode == "video")
-                else self.wallpaper_mode
-            ),
-            "photoUrl": _path_to_file_url(self.photo_path),
-            "videoUrl": "" if self.is_compact else _path_to_file_url(self.video_path),
+            "wallpaperMode": self.wallpaper_mode,
+            "photoUrl": _path_to_media_or_file_url(self.photo_path),
+            "videoUrl": _path_to_media_or_file_url(self.video_path),
             "photoPath": self.photo_path,
             "videoPath": self.video_path,
             "orientation": self.orientation,
@@ -369,6 +459,8 @@ class ShellState:
             "refractionStrength": self.refraction_strength,
             "prismFringe": self.prism_fringe,
             "causticRim": self.caustic_rim,
+            "glassBlur": 0 if self.is_compact else self.glass_blur,
+            "isGlassDynamic": (not self.is_compact) and (self.theme == GLASS_DYNAMIC_THEME),
             "bootEnabled": self.boot_enabled,
             "finalLandingTheme": self.final_landing_theme,
             "ownerDisplayName": self.owner_display_name,
@@ -387,6 +479,21 @@ def _path_to_file_url(raw: str) -> str:
     if p.is_file():
         return p.resolve().as_uri()
     return ""
+
+
+def _path_to_media_or_file_url(raw: str) -> str:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return ""
+    try:
+        from host.background import JUNO_MEDIA_SCHEME, path_to_media_url
+
+        murl = path_to_media_url(cleaned, uri_scheme=JUNO_MEDIA_SCHEME, allow_video=True)
+        if murl:
+            return murl
+    except Exception:
+        pass
+    return _path_to_file_url(cleaned)
 
 
 def load_boot_takeover_notes(notes_path: Path | None = None) -> list[dict[str, Any]]:
@@ -447,7 +554,19 @@ def load_shell_state(
         except (TypeError, ValueError):
             return default_v
 
-    refraction_enabled = bool(op_sec.get("refraction_enabled", True))
+    def _clamp_range(val: Any, lo: int, hi: int, default_v: int) -> int:
+        try:
+            return max(lo, min(hi, int(val)))
+        except (TypeError, ValueError):
+            return default_v
+
+    # Strict Celeron Compact exclusion: never run Glass Dynamic blur or SDF glass refraction on celeron_compact.
+    if edition == "celeron_compact":
+        refraction_enabled = False
+        glass_blur = 0
+    else:
+        refraction_enabled = bool(op_sec.get("refraction_enabled")) if "refraction_enabled" in op_sec else True
+        glass_blur = _clamp_range(op_sec.get("glass_blur", GLASS_BLUR_DEFAULT), GLASS_BLUR_MIN, GLASS_BLUR_MAX, GLASS_BLUR_DEFAULT)
     refraction_strength = _clamp_pct(op_sec.get("refraction_strength", 78), 78)
     prism_fringe = _clamp_pct(op_sec.get("prism_fringe", 68), 68)
     caustic_rim = _clamp_pct(op_sec.get("caustic_rim", 80), 80)
@@ -462,7 +581,11 @@ def load_shell_state(
         sleep_mins = 15
 
     raw_theme = str(app_sec.get("theme", "sill")).strip().lower()
-    theme = raw_theme if raw_theme in VALID_THEMES else "sill"
+    if raw_theme == GLASS_DYNAMIC_THEME:
+        # On Celeron Compact fall back cleanly to flat Window Sill without mutating shell.toml
+        theme = "sill" if edition == "celeron_compact" else GLASS_DYNAMIC_THEME
+    else:
+        theme = raw_theme if raw_theme in VALID_THEMES else "sill"
 
     raw_grain = str(app_sec.get("film_grain", "auto")).strip().lower()
     grain = raw_grain if raw_grain in VALID_GRAIN_MODES else "auto"
@@ -480,8 +603,9 @@ def load_shell_state(
     icon_size = raw_size if raw_size in VALID_ICON_SIZES else "medium"
 
     boot_sec = b_data.get("boot", {})
-    raw_land = str(boot_sec.get("final_landing_theme", theme)).strip().lower()
-    final_landing = raw_land if raw_land in VALID_THEMES else theme
+    default_boot_theme = theme if theme in VALID_THEMES else "sill"
+    raw_land = str(boot_sec.get("final_landing_theme", default_boot_theme)).strip().lower()
+    final_landing = raw_land if raw_land in VALID_THEMES else default_boot_theme
 
     raw_tension = str(boot_sec.get("slingshot_tension", "snappy")).strip().lower()
     tension = raw_tension if raw_tension in VALID_TENSIONS else "snappy"
@@ -525,6 +649,7 @@ def load_shell_state(
         refraction_strength=refraction_strength,
         prism_fringe=prism_fringe,
         caustic_rim=caustic_rim,
+        glass_blur=glass_blur,
         boot_enabled=bool(boot_sec.get("enabled", True)),
         final_landing_theme=final_landing,
         owner_display_name=str(boot_sec.get("owner_display_name", "")).strip(),
@@ -551,7 +676,7 @@ def save_shell_updates(
 
     theme_changed: str | None = None
 
-    if "theme" in patch and str(patch["theme"]).strip().lower() in VALID_THEMES:
+    if "theme" in patch and str(patch["theme"]).strip().lower() in VALID_SHELL_THEMES:
         t = str(patch["theme"]).strip().lower()
         put(s_updates, "appearance", "theme", t)
         theme_changed = t
@@ -640,6 +765,16 @@ def save_shell_updates(
     if "causticRim" in patch:
         try:
             put(s_updates, "optics", "caustic_rim", max(0, min(100, int(patch["causticRim"]))))
+        except (TypeError, ValueError):
+            pass
+    if "glassBlur" in patch:
+        try:
+            put(
+                s_updates,
+                "optics",
+                "glass_blur",
+                max(GLASS_BLUR_MIN, min(GLASS_BLUR_MAX, int(patch["glassBlur"]))),
+            )
         except (TypeError, ValueError):
             pass
 

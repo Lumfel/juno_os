@@ -43,7 +43,8 @@ os-base/
    - Enable `zram` compressed RAM swap and `vm.swappiness=10` on **all** machines (both 16 GB HP Victus and 4 GB Intel Celeron) to prevent USB HDD swap thrashing.
    - Plug External Drive 2 directly into a laptop USB 3.0+ port (avoid unpowered hubs).
 4. **Zero `.bat` Files**: Never create Windows batch scripts anywhere in this repository.
-5. **Daily-Driver Stack**: `niri`, PipeWire audio, BlueZ, `wlsunset` (Night Light), `ufw` (Tailscale allowed), `xdg-user-dirs` (`~/Downloads`, `~/Documents`, `~/Juno/{Word,Slides,Gallery}`), `cliphist`, `grim`/`slurp`, `swayidle`, Polkit, `udisks2`, `hp-wmi` fan Auto/Full toggle, and Zen Browser (Flatpak/AppImage, native Wayland).
+5. **Daily-Driver Stack**: `niri`, PipeWire audio, BlueZ + `bluez-obexd` + `blueman` (`bluetooth.service` + user `obex.service` for Bluetooth file transfer), `wlsunset` (Night Light), `ufw` (Tailscale allowed), `xdg-user-dirs` (`~/Downloads`, `~/Documents`, `~/Juno/{Word,Slides,Gallery}`), `cliphist`, `grim`/`slurp`, `swayidle`, Polkit, lightweight USB storage & Android MTP (`udisks2`, `gvfs-backends`, `gvfs-fuse`, `exfatprogs`, `dosfstools`, `ntfs-3g`, `mtp-tools` — while `99-juno-hide-windows-drives.rules` strictly isolates internal non-USB Windows SSDs), `hp-wmi` fan Auto/Full toggle, and Zen Browser (Flatpak/AppImage, native Wayland).
+   - Quick transfer dependency check (gracefully skips live Bluetooth controller check in VirtualBox): `bash os-base/scripts/verify-phase1.sh --check-deps` (or `bash os-base/scripts/provision-base.sh --check-deps`).
 
 ## Phase Implementation Map
 - **Phase 1**: Clean Debian 13.8 Netinst VirtualBox VM + Snapshot 0, `niri` + `Super_L` binding, PipeWire, BlueZ, `wlsunset`, `ufw`, `xdg-user-dirs`, `udev` Windows SSD isolation, `zram` + `vm.swappiness=10`, and native Wayland Zen Browser verification.

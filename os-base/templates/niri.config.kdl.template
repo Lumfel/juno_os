@@ -138,6 +138,9 @@ binds {
     // Verify compositor key handling in Phase 1 VirtualBox; replace command with final juno-shell binary.
     Super_L { spawn "juno-shell" "--toggle-panel"; }
 
+    // Toggle Juno Game Mode on/off from anywhere (including fullscreen games)
+    Super+Shift+G { spawn "juno-game-mode" "toggle"; }
+
     // Core session & window management
     Mod+Q { close-window; }
     Mod+F { maximize-column; }
@@ -149,8 +152,8 @@ binds {
     Mod+B { spawn "flatpak" "run" "app.zen_browser.zen"; }
     Mod+Return { spawn "juno-terminal"; }
 
-    // Screenshot via grim/slurp
-    Print { spawn "grim"; }
+    // Screenshot via grim/slurp (creates ~/Pictures/Screenshots and saves timestamped PNG)
+    Print { spawn "sh" "-c" "mkdir -p \"$HOME/Pictures/Screenshots\" && grim \"$HOME/Pictures/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png\""; }
     Mod+Shift+S { spawn "sh" "-c" "grim -g \"$(slurp)\" - | wl-copy"; }
 
     // Column & workspace navigation

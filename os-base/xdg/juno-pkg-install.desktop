@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Juno Package Installer
+Comment=Install downloaded Debian (.deb) and Flatpak (.flatpakref) packages
+Exec=/usr/local/bin/juno-terminal -e /usr/local/bin/juno-pkg-install %f
+Icon=system-software-install
+Terminal=false
+NoDisplay=true
+Categories=System;PackageManager;
+MimeType=application/vnd.debian.binary-package;application/x-deb;application/vnd.flatpak.ref;

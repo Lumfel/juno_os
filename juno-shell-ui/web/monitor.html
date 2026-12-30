@@ -337,13 +337,13 @@
     .status-pill.err { background: var(--err-bg); color: var(--err-fg); border-color: transparent; }
     .status-pill.neutral { background: var(--pane-hover); color: var(--muted); }
 
-    .lock-tag {
-      font-size: 9.5px;
-      padding: 1px 5px;
+    .lock-ico {
+      display: inline-flex;
+      align-items: center;
       margin-left: 6px;
-      border-radius: 999px;
-      border: 0.8px solid var(--border);
       color: var(--muted);
+      opacity: 0.72;
+      vertical-align: middle;
     }
 
     /* Performance Split View (Windows 11 Task Manager Style) */
@@ -480,9 +480,8 @@
     </button>
 
     <div class="sidebar-foot">
-      <strong id="footSummary">Sampling /proc...</strong>
+      <strong id="footSummary">Loading…</strong>
       <span id="footUptime">Uptime --:--:--</span>
-      <span id="footZram">zram checking...</span>
     </div>
   </aside>
 
@@ -504,10 +503,10 @@
       </div>
 
       <div id="confirmBar" class="confirm-bar">
-        <span id="confirmMsg">Terminate process?</span>
+        <span id="confirmMsg">End process?</span>
         <div class="toolbar-actions">
           <button type="button" id="btnConfirmCancel" class="action-btn">Cancel</button>
-          <button type="button" id="btnConfirmKill" class="action-btn danger">Send SIGTERM</button>
+          <button type="button" id="btnConfirmKill" class="action-btn danger">End task</button>
         </div>
       </div>
       <div id="procToast" class="toast-note"></div>
@@ -533,7 +532,6 @@
     <div id="tab-performance" class="view-pane">
       <div class="view-toolbar">
         <span class="view-title">Performance</span>
-        <span id="perfSampleHint" class="stat-chip">1.5s live /proc telemetry</span>
       </div>
       <div class="perf-split">
         <div class="perf-rail">
@@ -574,7 +572,7 @@
           </div>
           <div class="graph-frame">
             <span class="graph-label-tl" id="graphTopLabel">100%</span>
-            <span class="graph-label-br">60 samples (90s)</span>
+            <span class="graph-label-br">Last 90s</span>
             <svg id="perfMainSvg" width="100%" height="100%" viewBox="0 0 600 185" preserveAspectRatio="none"></svg>
           </div>
           <div id="perfMetricsGrid" class="metrics-grid"></div>
@@ -612,7 +610,7 @@
     <!-- 4. SERVICES VIEW -->
     <div id="tab-services" class="view-pane">
       <div class="view-toolbar">
-        <span class="view-title">Juno &amp; System Services</span>
+        <span class="view-title">Services</span>
         <div class="toolbar-actions">
           <button type="button" id="btnRefreshServices" class="action-btn">
             <i data-icon="refresh" data-size="13"></i>
@@ -792,7 +790,7 @@
         const sel = p.pid === selectedPid ? ' class="selected"' : '';
         const cHeat = heatClass(p.cpu, 15, 45);
         const mHeat = heatClass(p.memMb, 180, 512);
-        const lock = p.protected ? '<span class="lock-tag">system</span>' : '';
+        const lock = p.protected ? `<span class="lock-ico" title="System process">${window.junoSvgIcon('lock', 11)}</span>` : '';
         return `<tr data-pid="${p.pid}"${sel}>
           <td>${esc(p.name)}${lock}</td>
           <td class="num">${p.pid}</td>
@@ -819,7 +817,7 @@
       const proc = latestSample.processes.find((p) => p.pid === selectedPid);
       if (!proc || proc.protected) return;
       pendingKillProc = proc;
-      confirmMsg.textContent = `Send SIGTERM to "${proc.name}" (PID ${proc.pid})? Unsaved data in that app may be lost.`;
+      confirmMsg.textContent = `End "${proc.name}"?`;
       confirmBar.classList.add('open');
     });
 
@@ -913,8 +911,8 @@
           ['Load Average', cpu.loadAvg]
         ];
       } else if (activePerf === 'memory') {
-        titleEl.textContent = 'Memory & zram';
-        subEl.textContent = `${(memory.totalMb / 1024).toFixed(2)} GB Physical RAM · zram ${memory.zramActive ? 'Active (zstd)' : 'Inactive'}`;
+        titleEl.textContent = 'Memory';
+        subEl.textContent = `${(memory.totalMb / 1024).toFixed(2)} GB RAM`;
         topLbl.textContent = `${(memory.totalMb / 1024).toFixed(1)} GB`;
         renderMainGraph(hist.memory, 100);
         metrics = [
@@ -927,7 +925,7 @@
         ];
       } else if (activePerf === 'disk') {
         titleEl.textContent = 'Disk (/)';
-        subEl.textContent = `Portable ext4 root mount · ${disk.usedGb} / ${disk.totalGb} GB used (${disk.pct}%)`;
+        subEl.textContent = `${disk.usedGb} / ${disk.totalGb} GB used (${disk.pct}%)`;
         topLbl.textContent = `${diskMax.toFixed(1)} MB/s`;
         renderMainGraph(hist.disk, diskMax);
         metrics = [
@@ -967,7 +965,7 @@
       document.getElementById('startupCountChip').textContent = `${startup.length} items`;
       const sBody = document.getElementById('startupBody');
       if (!startup.length) {
-        sBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">No startup entries found in ~/.config/niri/config.kdl or ~/.config/autostart/</td></tr>';
+        sBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">No startup apps</td></tr>';
       } else {
         sBody.innerHTML = startup.map((item) => {
           const cls = item.status === 'Enabled' ? 'ok' : 'neutral';
@@ -1013,9 +1011,6 @@
 
       document.getElementById('footSummary').textContent = `CPU ${snap.cpu.pct.toFixed(0)}% · RAM ${snap.memory.pct.toFixed(0)}%`;
       document.getElementById('footUptime').textContent = `Uptime ${snap.cpu.uptime}`;
-      document.getElementById('footZram').textContent = snap.memory.zramActive
-        ? `zram ${snap.memory.zramComprMb.toFixed(0)} MB compr`
-        : `Swap ${snap.memory.swapUsedMb.toFixed(0)} MB`;
 
       renderProcesses();
       renderPerformance();

@@ -9,11 +9,11 @@ with ZERO writes inside `vendor/juno_v2`.
 from __future__ import annotations
 
 import argparse
+from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import socket
 import sys
 from typing import Any
@@ -31,6 +31,149 @@ from daemon.config import (  # noqa: E402
     sync_theme_to_shell_toml,
     validate_loopback_host,
 )
+
+DEFAULT_LIMIT_CONCURRENCY = 64
+DEFAULT_TIMEOUT_KEEP_ALIVE = 5
+DEFAULT_TIMEOUT_GRACEFUL_SHUTDOWN = 5
+DEFAULT_MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024  # 32 MiB
+
+
+class _PayloadTooLargeError(Exception):
+    """Internal sentinel raised when a streamed request body exceeds `max_body_bytes`."""
+
+
+class RequestBodySizeLimitMiddleware:
+    """Streaming-safe ASGI middleware enforcing an upper bound on HTTP request body size.
+
+    Rejects oversized `Content-Length` upfront AND enforces a running byte counter across
+    chunked `http.request` frames so runaway requests cannot exhaust RAM or stall the daemon.
+    """
+
+    def __init__(self, app: Any, max_body_bytes: int = DEFAULT_MAX_REQUEST_BODY_BYTES) -> None:
+        self.app = app
+        self.max_body_bytes = max(1024, int(max_body_bytes))
+
+    async def _send_413(self, send: Any) -> None:
+        body = json.dumps(
+            {
+                "ok": False,
+                "detail": f"Request body exceeds maximum allowed size ({self.max_body_bytes} bytes).",
+            }
+        ).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for raw_k, raw_v in scope.get("headers") or ():
+            if raw_k.lower() == b"content-length":
+                try:
+                    declared = int(raw_v.decode("latin1").strip())
+                except ValueError:
+                    await self._send_413(send)
+                    return
+                if declared > self.max_body_bytes:
+                    await self._send_413(send)
+                    return
+                break
+
+        seen_bytes = 0
+        response_started = False
+
+        async def _guarded_receive() -> dict[str, Any]:
+            nonlocal seen_bytes
+            message = await receive()
+            if message.get("type") == "http.request":
+                chunk = message.get("body") or b""
+                seen_bytes += len(chunk)
+                if seen_bytes > self.max_body_bytes:
+                    raise _PayloadTooLargeError()
+            return message
+
+        async def _tracking_send(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _guarded_receive, _tracking_send)
+        except _PayloadTooLargeError:
+            if not response_started:
+                await self._send_413(send)
+
+
+def install_body_size_limit_middleware(
+    app: Any,
+    *,
+    max_body_bytes: int = DEFAULT_MAX_REQUEST_BODY_BYTES,
+) -> None:
+    """Register `RequestBodySizeLimitMiddleware` on a FastAPI/Starlette app."""
+    app.add_middleware(RequestBodySizeLimitMiddleware, max_body_bytes=int(max_body_bytes))
+
+
+def attach_runtime_state_lifespan(
+    app: Any,
+    state_path: Path,
+    runtime_payload: dict[str, Any] | None = None,
+) -> None:
+    """Tie `runtime_state_file` lifecycle to FastAPI/Uvicorn lifespan shutdown.
+
+    Preserves any existing `app.router.lifespan_context` from `vendor/juno_v2` and removes
+    `state_path` only AFTER Uvicorn finishes its graceful HTTP drain window (`SIGTERM`/`SIGINT`),
+    never deleting runtime state mid-request.
+    """
+    router = getattr(app, "router", None)
+    if router is None:
+        return
+    orig_lifespan = getattr(router, "lifespan_context", None)
+
+    @asynccontextmanager
+    async def _wrapped_lifespan(a: Any) -> Any:
+        if runtime_payload is not None:
+            write_runtime_state(state_path, runtime_payload)
+        try:
+            if callable(orig_lifespan):
+                async with orig_lifespan(a) as state:
+                    yield state
+            else:
+                yield
+        finally:
+            remove_runtime_state(state_path)
+
+    router.lifespan_context = _wrapped_lifespan
+
+
+def build_uvicorn_config_kwargs(
+    host: str,
+    port: int,
+    *,
+    limit_concurrency: int = DEFAULT_LIMIT_CONCURRENCY,
+    timeout_keep_alive: int = DEFAULT_TIMEOUT_KEEP_ALIVE,
+    timeout_graceful_shutdown: int = DEFAULT_TIMEOUT_GRACEFUL_SHUTDOWN,
+) -> dict[str, Any]:
+    """Return bounded Uvicorn server configuration kwargs with graceful HTTP drain enabled."""
+    return {
+        "host": host,
+        "port": int(port),
+        "log_level": "info",
+        "access_log": False,
+        "limit_concurrency": max(1, int(limit_concurrency)),
+        "timeout_keep_alive": max(1, int(timeout_keep_alive)),
+        "timeout_graceful_shutdown": max(1, int(timeout_graceful_shutdown)),
+    }
 
 
 def pick_bind_port(host: str, requested_port: int) -> int:
@@ -138,6 +281,7 @@ def build_bridge_app(cfg: BridgeRuntimeConfig, bound_port: int) -> Any:
     )
 
     apply_startup_sync(app, cfg)
+    install_body_size_limit_middleware(app, max_body_bytes=DEFAULT_MAX_REQUEST_BODY_BYTES)
 
     @app.middleware("http")
     async def sync_theme_back_to_shell(request: Any, call_next: Any) -> Any:
@@ -249,21 +393,16 @@ def main(argv: list[str] | None = None) -> int:
         "theme": cfg.active_theme,
     }
     write_runtime_state(cfg.runtime_state_file, runtime_payload)
+    attach_runtime_state_lifespan(app, cfg.runtime_state_file, runtime_payload)
 
-    def _handle_sig(_signum: int, _frame: Any) -> None:
-        remove_runtime_state(cfg.runtime_state_file)
-        raise SystemExit(0)
-
-    signal.signal(signal.SIGTERM, _handle_sig)
+    uvicorn_kwargs = build_uvicorn_config_kwargs(cfg.host, bound_port)
+    config = uvicorn.Config(app, **uvicorn_kwargs)
+    server = uvicorn.Server(config)
 
     try:
-        uvicorn.run(
-            app,
-            host=cfg.host,
-            port=bound_port,
-            log_level="info",
-            access_log=False,
-        )
+        # Uvicorn handles SIGTERM/SIGINT natively, draining in-flight HTTP requests up to
+        # `timeout_graceful_shutdown=5` before running lifespan shutdown to remove runtime_state_file.
+        server.run()
     finally:
         remove_runtime_state(cfg.runtime_state_file)
     return 0

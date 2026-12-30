@@ -42,6 +42,7 @@ from host.config import (  # noqa: E402
 )
 from host.ipc import send_command  # noqa: E402
 from host.pam_auth import current_username, verify_pam_passphrase  # noqa: E402
+from host.system_bridge import execute_lock_power_action  # noqa: E402
 
 
 def configure_vm_env_before_gtk() -> dict[str, str]:
@@ -63,6 +64,28 @@ def can_close_lockscreen(action: str, *, mode: str, auth_ok: bool) -> bool:
     if action == "previewComplete":
         return mode == "preview"
     return False
+
+
+def handle_lock_power_message(
+    power_action: Any,
+    *,
+    mode: str,
+    power_executor: Any = execute_lock_power_action,
+) -> tuple[bool, str]:
+    """Handle a confirmed lock-screen Restart / Power Off request without unlocking.
+
+    - Disabled in `--preview-boot` mode (`mode == "preview"`).
+    - Strictly allowlists `"reboot"` and `"poweroff"` via `power_executor` (`shell=False`).
+    - Never grants unlock or closes the lockscreen window.
+    """
+    if mode == "preview":
+        return False, "Power actions disabled in boot preview mode"
+    if not isinstance(power_action, str):
+        return False, "Invalid power action"
+    key = power_action.strip().lower()
+    if key not in ("reboot", "poweroff"):
+        return False, f"Unsupported power action: {power_action!r}"
+    return power_executor(key)
 
 
 def _acquire_single_instance_lock() -> Any | None:
@@ -225,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             wv.evaluate_javascript(code, -1, None, None, None, None, None)
 
         auth_in_flight = {"busy": False}
+        power_in_flight = {"busy": False}
         auth_ok = {"v": False}
         allow_close = {"v": False}
 
@@ -267,6 +291,36 @@ def main(argv: list[str] | None = None) -> int:
                     GLib.idle_add(_done)
 
                 threading.Thread(target=_pam_worker, daemon=True).start()
+                return
+
+            if action == "powerAction":
+                if power_in_flight["busy"] or auth_ok["v"]:
+                    return
+                power_action = msg.get("powerAction", "")
+                if mode == "preview":
+                    eval_js(
+                        "window.__junoPowerResult && window.__junoPowerResult(false, "
+                        + json.dumps("Power actions disabled in boot preview mode")
+                        + ");"
+                    )
+                    return
+                power_in_flight["busy"] = True
+
+                def _power_worker() -> None:
+                    # Direct allowlisted systemctl execution — never unlocks or closes lockscreen
+                    ok, message = handle_lock_power_message(power_action, mode=mode)
+                    _log_lock(f"powerAction={power_action!r} ok={ok} msg={message!r}")
+
+                    def _done() -> bool:
+                        power_in_flight["busy"] = False
+                        eval_js(
+                            f"window.__junoPowerResult && window.__junoPowerResult({json.dumps(ok)}, {json.dumps(message)});"
+                        )
+                        return False
+
+                    GLib.idle_add(_done)
+
+                threading.Thread(target=_power_worker, daemon=True).start()
                 return
 
             if action in ("unlockComplete", "previewComplete"):
