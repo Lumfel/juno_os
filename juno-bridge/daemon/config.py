@@ -171,7 +171,13 @@ def load_hardware_profile(
     user_path: Path | None = None,
 ) -> tuple[str, str]:
     """Return `(detected_profile, edition_name)` from hardware-profile.toml."""
-    candidates = [system_path]
+    candidates: list[Path] = []
+    if system_path == Path(SYSTEM_HARDWARE_PROFILE_PATH) and user_path is None:
+        runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        if runtime and Path(runtime).is_absolute():
+            candidates.append(Path(runtime) / "juno" / "hardware-profile.toml")
+            candidates.append(Path(runtime) / "hardware-profile.toml")
+    candidates.append(system_path)
     if user_path is not None:
         candidates.append(user_path)
     else:

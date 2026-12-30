@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno OS Floating Dock</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    html, body {
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
+    }
+
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 12px;
+    }
+
+    @keyframes dockSlideIn {
+      from { opacity: 0; transform: translateY(18px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Dynamic Auto-Hugging Floating Frosted Pill Capsule.
+     * Tight Wayland layer window (1140x64 + 8px margin == 72px exclusive_zone) avoids
+     * transparent hit-test overflow onto maximized windows, while #bottomDock hugs tightly (`width: fit-content;`).
+     * Zero CSS blur filters / zero continuous animation loops. */
+    #bottomDock {
+      position: relative;
+      overflow: hidden;
+      width: fit-content;
+      max-width: 1116px;
+      height: 52px;
+      margin: 0 auto;
+      padding: 0 11px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 6px;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--panel-hairline);
+      box-shadow: 0 2px 4px rgba(16, 32, 51, 0.10);
+      animation: dockSlideIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition:
+        padding 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 180ms ease-out;
+      flex-shrink: 0;
+    }
+    #bottomDock.dock-settled {
+      animation: none;
+    }
+    body:not(.theme-sill) #bottomDock {
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.30);
+    }
+
+    .dock-section {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+      gap: 4px;
+    }
+
+    .dock-sep {
+      position: relative;
+      z-index: 2;
+      width: 0.8px;
+      height: 22px;
+      background: var(--border);
+      margin: 0 3px;
+      flex-shrink: 0;
+    }
+
+    .dock-weather {
+      height: 36px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background-color 150ms ease-out;
+    }
+    .dock-weather:hover { background-color: var(--pane-hover); }
+
+    .dock-brand-pill {
+      height: 36px;
+      padding: 0 13px 0 9px;
+      border-radius: 999px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.56);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background-color 150ms ease-out, border-color 150ms ease-out;
+    }
+    body:not(.theme-sill) .dock-brand-pill {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--border-strong);
+    }
+    .dock-brand-pill:hover {
+      background: rgba(255, 255, 255, 0.82);
+      border-color: var(--border-strong);
+    }
+    body:not(.theme-sill) .dock-brand-pill:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    .dock-brand-name {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-indent: 0.22em;
+    }
+
+    /* Grouped Apps Pill Button */
+    .dock-apps-btn {
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+    }
+    .dock-apps-btn:hover { background-color: var(--pane-hover); }
+    .dock-apps-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    /* Compact Magnifying-Glass Search Icon Button (lets the pill genuinely shrink!) */
+    .dock-icon-btn {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 999px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 150ms ease-out, border-color 150ms ease-out;
+    }
+    .dock-icon-btn:hover {
+      background-color: var(--pane-hover);
+      border-color: var(--border);
+    }
+
+    /* Running Window Tab Strip (auto-hides when 0 windows open; generous breathing room up to 12 tabs) */
+    #dockTabsWrap {
+      position: relative;
+      z-index: 2;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      max-width: 680px;
+      overflow: hidden;
+      flex-shrink: 1;
+      transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #dockTabsWrap.has-tabs {
+      display: inline-flex;
+    }
+
+    .dock-tab {
+      position: relative;
+      height: 34px;
+      max-width: 136px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 0.8px solid transparent;
+      background: rgba(16, 32, 51, 0.055);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition:
+        background-color 150ms ease-out,
+        border-color 150ms ease-out,
+        padding 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body:not(.theme-sill) .dock-tab {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .dock-tab:hover {
+      background: var(--pane-hover);
+      border-color: var(--border);
+    }
+    .dock-tab.focused {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .dock-tab.minimized {
+      opacity: 0.58;
+      border-style: dashed;
+      border-color: var(--border);
+    }
+    .dock-tab.minimized:hover {
+      opacity: 0.88;
+      border-style: solid;
+    }
+    /* Subtle running indicator dot beneath every open window tab */
+    .dock-tab::after {
+      content: "";
+      position: absolute;
+      bottom: 2px;
+      left: 50%;
+      width: 4px;
+      height: 2.5px;
+      border-radius: 999px;
+      background: var(--muted);
+      transform: translateX(-50%);
+      transition: width 160ms ease-out, background-color 160ms ease-out, opacity 160ms ease-out;
+    }
+    .dock-tab.focused::after {
+      width: 14px;
+      background: var(--accent);
+    }
+    .dock-tab.minimized::after {
+      width: 5px;
+      opacity: 0.45;
+    }
+
+    .dock-tab-lbl {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 90px;
+    }
+    /* Opacity-only overlay prevents horizontal pill width jitter on hover */
+    .dock-tab-close {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: inline-flex;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      line-height: 1;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--border);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 140ms ease-out;
+    }
+    .dock-tab:hover .dock-tab-close {
+      opacity: 0.92;
+      pointer-events: auto;
+    }
+    .dock-tab-close:hover {
+      background: var(--pane-hover);
+      opacity: 1;
+    }
+
+    /* Compact icon-only tabs when > 5 windows are open so the pill never overflows */
+    #dockTabsWrap.compact .dock-tab {
+      padding: 0;
+      width: 34px;
+      justify-content: center;
+    }
+    #dockTabsWrap.compact .dock-tab-lbl,
+    #dockTabsWrap.compact .dock-tab-close {
+      display: none !important;
+    }
+
+    .tray-btn {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: background-color 150ms ease-out;
+    }
+    .tray-btn:hover { background-color: var(--pane-hover); }
+    .tray-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .tray-clock {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.12;
+      flex-shrink: 0;
+    }
+    #trayTime { font-size: 12px; font-weight: 600; }
+    #trayDate { font-size: 9.5px; color: var(--muted); }
+
+    .dock-timer-cue {
+      display: none;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 0.8px solid var(--accent);
+      color: var(--accent-text);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+    .dock-timer-cue.active { display: inline-flex; }
+
+    /* Vertical Dock Mode (Left / Right) */
+    body.dock-vertical {
+      padding: 10px 4px;
+    }
+    body.dock-vertical #bottomDock {
+      flex-direction: column;
+      height: auto;
+      max-height: 600px;
+      width: 56px;
+      padding: 9px 5px;
+      gap: 5px;
+    }
+    body.dock-vertical .dock-section,
+    body.dock-vertical #dockTabsWrap { flex-direction: column; gap: 4px; }
+    body.dock-vertical .dock-sep { width: 24px; height: 0.8px; margin: 2px 0; }
+    body.dock-vertical .dock-apps-lbl,
+    body.dock-vertical .dock-brand-name,
+    body.dock-vertical .dock-weather-lbl,
+    body.dock-vertical .dock-tab-lbl,
+    body.dock-vertical .dock-tab-close,
+    body.dock-vertical #trayDate { display: none !important; }
+    body.dock-vertical .tray-clock {
+      display: flex !important;
+      align-items: center;
+    }
+    body.dock-vertical #trayTime {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 600;
+    }
+    body.dock-vertical .dock-timer-cue {
+      padding: 1px 4px;
+      font-size: 9px;
+    }
+    body.dock-vertical .dock-apps-btn,
+    body.dock-vertical .dock-brand-pill,
+    body.dock-vertical .dock-weather,
+    body.dock-vertical .dock-icon-btn,
+    body.dock-vertical .dock-tab { width: 38px; height: 34px; padding: 0; justify-content: center; }
+    body.dock-vertical .tray-btn { flex-direction: column; height: auto; padding: 5px 3px; gap: 4px; }
+    body.dock-vertical .tray-icons { flex-direction: column; gap: 6px; }
+  </style>
+</head>
+<body class="theme-sill">
+  <nav id="bottomDock" aria-label="Juno OS Floating Dock">
+    <canvas class="refract-bg refract-hidden" id="dockOpticsCanvas" aria-hidden="true"></canvas>
+    <div class="dock-section">
+      <button type="button" class="dock-weather" id="btnWeatherThemes" title="Themes &amp; Weather">
+        <i data-icon="cloud-sun" data-size="15"></i>
+        <span class="dock-weather-lbl">29°</span>
+      </button>
+    </div>
+
+    <div class="dock-sep"></div>
+
+    <div class="dock-section">
+      <button type="button" class="dock-brand-pill" id="btnJunoPanel" title="Juno Control Panel (Super)">
+        <span id="junoEmblemSlot" class="ico-wrap"></span>
+        <span class="dock-brand-name">JUNO</span>
+      </button>
+      <button type="button" class="dock-apps-btn" id="btnAppsPop" title="Juno Basic &amp; Studio Apps">
+        <i data-icon="layout-grid" data-size="15"></i>
+        <span class="dock-apps-lbl">Apps</span>
+      </button>
+      <button type="button" class="dock-icon-btn" id="btnSearch" title="Spotlight Search" aria-label="Search">
+        <i data-icon="search" data-size="15"></i>
+      </button>
+    </div>
+
+    <div class="dock-sep" id="sepTabs" style="display:none;"></div>
+
+    <div id="dockTabsWrap" aria-label="Open Windows"></div>
+
+    <div class="dock-sep"></div>
+
+    <div class="dock-section">
+      <button type="button" class="tray-btn" id="btnTrayPanel" title="Control Panel">
+        <span id="dockTimerCue" class="dock-timer-cue" title="Active Timer"></span>
+        <span class="tray-icons">
+          <i data-icon="wifi" data-size="14" id="icoWifi"></i>
+          <i data-icon="volume-2" data-size="14" id="icoVol"></i>
+          <i data-icon="battery-medium" data-size="14" id="icoBat"></i>
+        </span>
+        <span class="tray-clock">
+          <span id="trayTime">16:51</span>
+          <span id="trayDate">Dec 28</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/optics.js"></script>
+  <script>
+    window.junoRenderIcons();
+    document.getElementById('junoEmblemSlot').innerHTML = window.junoClamPearlSvg(20);
+
+    const dockEl = document.getElementById('bottomDock');
+    const dockOpticsCanvas = document.getElementById('dockOpticsCanvas');
+    const tabsWrap = document.getElementById('dockTabsWrap');
+    const sepTabs = document.getElementById('sepTabs');
+    const btnApps = document.getElementById('btnAppsPop');
+
+    dockEl.addEventListener('animationend', () => dockEl.classList.add('dock-settled'), { once: true });
+
+    let dockState = {
+      theme: 'sill',
+      wallpaperMode: 'theme',
+      dockEdge: 'bottom',
+      timeFormat: '24h',
+      isCompact: false,
+      refractionEnabled: true,
+      refractionStrength: 78,
+      prismFringe: 68,
+      causticRim: 80
+    };
+    let dockOpticsPayload = null;
+    let dockOpticsResizeTimer = 0;
+    let lastWindowsJson = '';
+    const tabClickHistory = new Map();
+
+    function renderDockOptics() {
+      if (!window.junoRenderOpticalPanel || !dockOpticsPayload) return;
+      const vertical = dockState.dockEdge === 'left' || dockState.dockEdge === 'right';
+      window.junoRenderOpticalPanel({
+        panelEl: dockEl,
+        canvasEl: dockOpticsCanvas,
+        payload: dockOpticsPayload,
+        region: window.junoRegionForDock(dockState.dockEdge, dockEl),
+        radiusCss: vertical ? 24 : 26,
+        bevelCss: 6,
+        options: {
+          enabled: dockState.refractionEnabled,
+          strength: dockState.refractionStrength,
+          prism: dockState.prismFringe,
+          caustic: dockState.causticRim,
+          isCompact: dockState.isCompact,
+          isLightTheme: document.body.classList.contains('theme-sill')
+        }
+      });
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (dockOpticsResizeTimer) clearTimeout(dockOpticsResizeTimer);
+        dockOpticsResizeTimer = setTimeout(() => {
+          dockOpticsResizeTimer = 0;
+          renderDockOptics();
+        }, 45);
+      }).observe(dockEl);
+    }
+
+    function updateDockClock() {
+      const now = new Date();
+      const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const h24 = now.getHours();
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const vertical = dockState.dockEdge === 'left' || dockState.dockEdge === 'right';
+      let t = `${String(h24).padStart(2, '0')}:${mm}`;
+      if (!vertical && dockState.timeFormat === '12h') {
+        const p = h24 >= 12 ? 'PM' : 'AM';
+        const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+        t = `${h12}:${mm} ${p}`;
+      }
+      document.getElementById('trayTime').textContent = t;
+      document.getElementById('trayDate').textContent = `${shortMonths[now.getMonth()]} ${now.getDate()}`;
+    }
+
+    function renderWindowTabs(windows) {
+      const list = Array.isArray(windows) ? windows : [];
+      const sig = JSON.stringify(list);
+      if (sig === lastWindowsJson) return;
+      lastWindowsJson = sig;
+
+      const has = list.length > 0;
+      tabsWrap.classList.toggle('has-tabs', has);
+      sepTabs.style.display = has ? '' : 'none';
+      tabsWrap.classList.toggle('compact', list.length > 5);
+
+      tabsWrap.innerHTML = '';
+      list.slice(0, 12).forEach((w) => {
+        const isMin = Boolean(w.minimized);
+        const isFoc = Boolean(w.focused && !isMin);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `dock-tab${isFoc ? ' focused' : ''}${isMin ? ' minimized' : ''}`;
+        const baseTitle = w.title || w.shortTitle || 'Window';
+        btn.title = isMin
+          ? `${baseTitle} (Minimized — click to restore)`
+          : (isFoc ? `${baseTitle} (Click to minimize)` : `${baseTitle} (Click to focus, double-click to minimize)`);
+        btn.innerHTML = `<span class="ico-wrap">${window.junoSvgIcon(w.icon || 'layout-grid', 14)}</span>` +
+          `<span class="dock-tab-lbl"></span>` +
+          `<span class="dock-tab-close" title="Close">×</span>`;
+        btn.querySelector('.dock-tab-lbl').textContent = w.shortTitle || w.title || 'Window';
+
+        btn.addEventListener('click', (ev) => {
+          if (ev.target && ev.target.classList.contains('dock-tab-close')) {
+            ev.stopPropagation();
+            window.junoPostShell({ action: 'closeWindow', id: w.id });
+            return;
+          }
+          const now = Date.now();
+          const prev = tabClickHistory.get(w.id);
+          // Guard double-click bounce after minimize/restore, while allowing double-click on unfocused tab to minimize
+          if (prev && (now - prev.ts) < 400) {
+            if (prev.action === 'minimize' || prev.action === 'restore') {
+              return;
+            }
+            if (prev.action === 'focus') {
+              tabClickHistory.set(w.id, { action: 'minimize', ts: now });
+              window.junoPostShell({ action: 'minimizeWindow', id: w.id });
+              return;
+            }
+          }
+          if (isMin) {
+            tabClickHistory.set(w.id, { action: 'restore', ts: now });
+            window.junoPostShell({ action: 'restoreWindow', id: w.id });
+          } else if (isFoc) {
+            tabClickHistory.set(w.id, { action: 'minimize', ts: now });
+            window.junoPostShell({ action: 'minimizeWindow', id: w.id });
+          } else {
+            tabClickHistory.set(w.id, { action: 'focus', ts: now });
+            window.junoPostShell({ action: 'focusWindow', id: w.id });
+          }
+        });
+        btn.addEventListener('dblclick', (ev) => {
+          if (ev.target && ev.target.classList.contains('dock-tab-close')) return;
+          const now = Date.now();
+          const prev = tabClickHistory.get(w.id);
+          if (prev && (prev.action === 'minimize' || prev.action === 'restore') && (now - prev.ts) < 450) {
+            return;
+          }
+          if (!isMin) {
+            tabClickHistory.set(w.id, { action: 'minimize', ts: now });
+            window.junoPostShell({ action: 'minimizeWindow', id: w.id });
+          }
+        });
+        btn.addEventListener('mousedown', (ev) => {
+          if (ev.button === 1) {
+            ev.preventDefault();
+            window.junoPostShell({ action: 'closeWindow', id: w.id });
+          }
+        });
+        tabsWrap.appendChild(btn);
+      });
+    }
+
+    window.__junoSyncState = function (payload) {
+      const st = (payload && payload.state) || {};
+      const tel = (payload && payload.telemetry) || {};
+      dockState = Object.assign({}, dockState, st);
+      if (dockState.wallpaperMode === 'cycle_24h') {
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+      } else {
+        window.junoApplyTheme(dockState.theme);
+      }
+      const vertical = dockState.dockEdge === 'left' || dockState.dockEdge === 'right';
+      document.body.classList.toggle('dock-vertical', vertical);
+
+      const w = document.getElementById('icoWifi');
+      const v = document.getElementById('icoVol');
+      if (w) w.style.opacity = tel.wifi === false ? '0.32' : '0.88';
+      if (v) v.style.opacity = (tel.muted || tel.volume === 0) ? '0.32' : '0.88';
+      if (payload && Array.isArray(payload.windows)) {
+        renderWindowTabs(payload.windows);
+      }
+      if (payload && payload.optics) {
+        dockOpticsPayload = payload.optics;
+      }
+      updateDockClock();
+      renderDockOptics();
+    };
+
+    window.__junoSyncOptics = function (opt) {
+      if (!opt) return;
+      dockOpticsPayload = opt;
+      if (opt.source === 'cycle_24h' || dockState.wallpaperMode === 'cycle_24h') {
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+      } else if (opt.source === 'photo' || opt.source === 'slideshow' || opt.source === 'solid') {
+        window.junoApplyTheme(opt.isLight ? 'sill' : (window.JUNO_THEMES[dockState.theme] && !window.JUNO_THEMES[dockState.theme].light ? dockState.theme : 'cool'));
+      }
+      renderDockOptics();
+    };
+
+    window.__junoSyncWindows = function (windows) {
+      renderWindowTabs(windows);
+    };
+
+    window.__junoSetAppsOpen = function (isOpen) {
+      btnApps.classList.toggle('active', Boolean(isOpen));
+    };
+
+    window.__junoSetTimerCue = function (text, tooltip) {
+      const cue = document.getElementById('dockTimerCue');
+      const trayBtn = document.getElementById('btnTrayPanel');
+      const clean = String(text || '').trim();
+      const tip = String(tooltip || '').trim();
+      if (cue) {
+        cue.textContent = clean;
+        cue.title = tip || (clean ? `Timer: ${clean} left` : 'Active Timer');
+        cue.classList.toggle('active', Boolean(clean));
+      }
+      if (trayBtn) {
+        trayBtn.title = tip ? `Control Panel · ${tip}` : 'Control Panel';
+      }
+    };
+
+    document.getElementById('btnWeatherThemes').addEventListener('click', () => {
+      window.junoPostShell({ action: 'togglePanel', view: 'themes' });
+    });
+    document.getElementById('btnJunoPanel').addEventListener('click', () => {
+      window.junoPostShell({ action: 'togglePanel' });
+    });
+    btnApps.addEventListener('click', () => {
+      window.junoPostShell({ action: 'toggleApps' });
+    });
+    document.getElementById('btnTrayPanel').addEventListener('click', () => {
+      window.junoPostShell({ action: 'togglePanel' });
+    });
+    document.getElementById('btnSearch').addEventListener('click', () => {
+      window.junoPostShell({ action: 'toggleSearch' });
+    });
+
+    window.junoApplyTheme('sill');
+    updateDockClock();
+    setInterval(updateDockClock, 10000);
+    window.junoPostShell({ action: 'ready' });
+  </script>
+</body>
+</html>

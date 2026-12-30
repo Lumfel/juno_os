@@ -33,6 +33,8 @@ APPLY_FSTAB=0
 SKIP_NIRI_BUILD=0
 NIRI_VERSION="v25.02"
 FORCE_NIRI_CONFIG=0
+TIMEZONE_ARG=""
+DEFAULT_TIMEZONE="Asia/Manila"
 
 log_info() { printf '[INFO] %s\n' "$*"; }
 log_dry()  { printf '[DRY-RUN] %s\n' "$*"; }
@@ -53,6 +55,7 @@ Options:
   --skip-niri-build                 Do not compile niri from source if apt package is absent
   --niri-version <tag>              Git tag to build if compiling niri from source (default: v25.02)
   --force-niri-config               Overwrite existing ~/.config/niri/config.kdl
+  --timezone <TZ>                   Timezone to apply when system is still Etc/UTC (default: Asia/Manila)
   --help                            Show this help message
 EOF
 }
@@ -98,6 +101,11 @@ while [[ $# -gt 0 ]]; do
         --force-niri-config)
             FORCE_NIRI_CONFIG=1
             shift
+            ;;
+        --timezone)
+            [[ $# -lt 2 ]] && { log_err "--timezone requires a timezone (e.g. Asia/Manila)"; exit 2; }
+            TIMEZONE_ARG="$2"
+            shift 2
             ;;
         --help|-h)
             usage
@@ -207,6 +215,7 @@ CORE_PACKAGES=(
 )
 
 OPTIONAL_PACKAGES=(
+    systemd-timesyncd
     xdg-desktop-portal-gnome
     cliphist
     dmidecode
@@ -343,7 +352,9 @@ ensure_niri_service_paths() {
 }
 
 configure_services_and_groups() {
-    local groups=(_seatd seat video render input audio netdev)
+    # Note: 'input' group intentionally omitted so unprivileged user apps cannot read
+    # /dev/input/event* directly; seatd brokers Wayland input access securely.
+    local groups=(_seatd seat video render audio netdev)
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "systemctl enable --now seatd NetworkManager bluetooth"
         log_dry "Add ${TARGET_USER} to existing groups among: ${groups[*]}"
@@ -373,26 +384,34 @@ configure_services_and_groups() {
 install_wayland_env_and_shims() {
     log_info "Installing native Wayland environment drop-in and Phase 1 helper shims..."
     run_cmd install -D -m 0644 "$ENV_SRC" /etc/environment.d/90-juno-wayland.conf
+    run_cmd install -D -m 0755 "$DETECT_SCRIPT" /usr/local/lib/juno/detect-hardware-profile.sh
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        log_dry "Install /usr/local/bin/juno-terminal (launches foot)"
-        log_dry "Install /usr/local/bin/juno-shell (Phase 1 stub for Super_L binding)"
-        log_dry "Install /usr/local/bin/juno-session-autostart (polkit agent, cliphist, swayidle)"
+        log_dry "Install /usr/local/bin/juno-terminal (launches foot; skipped if already installed)"
+        log_dry "Install /usr/local/bin/juno-shell (Phase 1 stub; skipped if already installed)"
+        log_dry "Install /usr/local/bin/juno-session-autostart (runtime hw detect, polkit, cliphist, swayidle lock; skipped if already installed)"
         return 0
     fi
 
-    cat > /usr/local/bin/juno-terminal <<'EOF'
+    if [[ -e /usr/local/bin/juno-terminal ]]; then
+        log_info "Preserving existing /usr/local/bin/juno-terminal"
+    else
+        cat > /usr/local/bin/juno-terminal <<'EOF'
 #!/usr/bin/env bash
-# Juno OS Phase 1 Terminal shim (replaced by Rust Liquid Glass Terminal in Phase 3)
+# Juno OS Phase 1 Terminal shim (replaced by Liquid Glass Terminal in Phase 3/4)
 set -euo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 exec foot "$@"
 EOF
-    chmod 0755 /usr/local/bin/juno-terminal
+        chmod 0755 /usr/local/bin/juno-terminal
+    fi
 
-    cat > /usr/local/bin/juno-shell <<'EOF'
+    if [[ -e /usr/local/bin/juno-shell ]]; then
+        log_info "Preserving existing /usr/local/bin/juno-shell"
+    else
+        cat > /usr/local/bin/juno-shell <<'EOF'
 #!/usr/bin/env bash
-# Juno OS Phase 1 Shell stub (keeps niri Super_L binding valid until Phase 3 shell-rust/)
+# Juno OS Phase 1 Shell stub (keeps niri Super_L binding valid until Phase 3/4)
 set -euo pipefail
 export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 if command -v notify-send >/dev/null 2>&1; then
@@ -401,27 +420,49 @@ else
     printf '[Juno OS] Super_L hook triggered (%s) — Productivity Panel arrives in Phase 3.\n' "$*"
 fi
 EOF
-    chmod 0755 /usr/local/bin/juno-shell
+        chmod 0755 /usr/local/bin/juno-shell
+    fi
 
-    cat > /usr/local/bin/juno-session-autostart <<'EOF'
+    if [[ -e /usr/local/bin/juno-session-autostart ]]; then
+        log_info "Preserving existing /usr/local/bin/juno-session-autostart"
+    else
+        cat > /usr/local/bin/juno-session-autostart <<'EOF'
 #!/usr/bin/env bash
-# Juno OS Phase 1 Wayland session autostart helper (non-fatal for optional daemons)
+# Juno OS Wayland session autostart helper (portable USB HDD runtime profile + swayidle lock)
 set -u
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
-# Source hardware profile env (sets VirtualBox WLR_* software rendering flags when needed)
-if [[ -f /etc/juno/hardware-profile.env ]]; then
+# 1. Dynamically detect current host hardware into $XDG_RUNTIME_DIR/juno/ on every boot
+# so moving the portable USB 3.0+ HDD between VirtualBox, HP Victus RTX 4050, and 4 GB Celeron
+# always picks the right profile automatically without root writes to /etc/juno/.
+if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]]; then
+    RUNTIME_JUNO_DIR="${XDG_RUNTIME_DIR}/juno"
+    mkdir -p "$RUNTIME_JUNO_DIR"
+    chmod 0700 "$RUNTIME_JUNO_DIR" 2>/dev/null || true
+    if [[ -x /usr/local/lib/juno/detect-hardware-profile.sh ]]; then
+        /usr/local/lib/juno/detect-hardware-profile.sh \
+            --output "${RUNTIME_JUNO_DIR}/hardware-profile.toml" \
+            --env-output "${RUNTIME_JUNO_DIR}/hardware-profile.env" >/dev/null 2>&1 || true
+    fi
+    if [[ -f "${RUNTIME_JUNO_DIR}/hardware-profile.env" ]]; then
+        set -a
+        # shellcheck disable=SC1091
+        source "${RUNTIME_JUNO_DIR}/hardware-profile.env"
+        set +a
+    fi
+elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set -a
     # shellcheck disable=SC1091
     source /etc/juno/hardware-profile.env
     set +a
 fi
 
-# Clipboard history watcher (Phase 1+)
+# 2. Clipboard history watcher (Phase 1+)
 if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
     wl-paste --watch cliphist store >/dev/null 2>&1 &
 fi
 
-# Polkit authentication agent (first installed path)
+# 3. Polkit authentication agent (first installed path)
 for agent in \
     /usr/libexec/polkit-gnome-authentication-agent-1 \
     /usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1 \
@@ -434,12 +475,19 @@ for agent in \
     fi
 done
 
-# Idle watcher (screen off after 10 min; Phase 4 wires Liquid Glass greetd lock)
+# 4. Idle & suspend lock watcher (locks via juno-lock --lock on idle and before-sleep)
 if command -v swayidle >/dev/null 2>&1; then
-    swayidle -w timeout 600 'niri msg action power-off-monitors || true' >/dev/null 2>&1 &
+    pkill -u "$(id -u)" -x swayidle >/dev/null 2>&1 || true
+    swayidle -w \
+        timeout 300 'if command -v juno-lock >/dev/null 2>&1; then juno-lock --lock & fi' \
+        timeout 600 'niri msg action power-off-monitors || true' \
+        resume 'niri msg action power-on-monitors || true' \
+        before-sleep 'if command -v juno-lock >/dev/null 2>&1; then juno-lock --lock & sleep 0.3; fi' \
+        >/dev/null 2>&1 &
 fi
 EOF
-    chmod 0755 /usr/local/bin/juno-session-autostart
+        chmod 0755 /usr/local/bin/juno-session-autostart
+    fi
 }
 
 install_niri_config() {
@@ -461,6 +509,82 @@ install_niri_config() {
     log_info "Installed niri config: ${dst}"
 }
 
+ensure_tty1_niri_autostart() {
+    local target_file="$1"
+    local owner_spec="${2:-}"
+    local marker_begin="# >>> juno-tty1-niri-session >>>"
+
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "Ensure idempotent tty1 niri-session autostart block in ${target_file}"
+        return 0
+    fi
+
+    mkdir -p "$(dirname "$target_file")"
+    if [[ -f "$target_file" ]] && grep -Fq "$marker_begin" "$target_file" 2>/dev/null; then
+        log_info "tty1 niri-session autostart already present in ${target_file}"
+        return 0
+    fi
+
+    if [[ ! -f "$target_file" ]]; then
+        cat > "$target_file" <<'EOF'
+# Juno OS login shell profile (preserves Debian ~/.profile PATH & ~/.bashrc)
+if [ -f "$HOME/.profile" ]; then
+    . "$HOME/.profile"
+fi
+EOF
+    fi
+
+    cat >> "$target_file" <<'EOF'
+
+# >>> juno-tty1-niri-session >>>
+# Auto-start niri Wayland session strictly on local tty1 (never over SSH or tty2+)
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+    exec niri-session
+fi
+# <<< juno-tty1-niri-session <<<
+EOF
+
+    if [[ -n "$owner_spec" ]]; then
+        chown "$owner_spec" "$target_file" 2>/dev/null || true
+    fi
+    log_info "Added tty1 niri-session autostart block to ${target_file}"
+}
+
+configure_windows_safe_clock() {
+    local desired_tz="${TIMEZONE_ARG:-$DEFAULT_TIMEZONE}"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "timedatectl set-local-rtc 1 --adjust-system-clock"
+        log_dry "systemctl enable --now systemd-timesyncd.service (if installed) && timedatectl set-ntp true"
+        log_dry "If system timezone is UTC/Etc/UTC, timedatectl set-timezone ${desired_tz} (preserving non-UTC local timezones)"
+        return 0
+    fi
+
+    if [[ "$(id -u)" -ne 0 ]] || ! command -v timedatectl >/dev/null 2>&1 || [[ ! -d /run/systemd/system ]]; then
+        log_warn "Skipping clock/NTP configuration (requires root + active systemd timedatectl)."
+        return 0
+    fi
+
+    timedatectl set-local-rtc 1 --adjust-system-clock || log_warn "Could not set hardware RTC to local time."
+
+    if systemctl list-unit-files systemd-timesyncd.service >/dev/null 2>&1; then
+        systemctl enable --now systemd-timesyncd.service || log_warn "Could not enable systemd-timesyncd.service."
+    fi
+    timedatectl set-ntp true || log_warn "Could not enable automatic NTP time sync."
+
+    local cur_tz
+    cur_tz="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || true)"
+    cur_tz="${cur_tz//[[:space:]]/}"
+    if [[ -z "$cur_tz" || "$cur_tz" == "UTC" || "$cur_tz" == "Etc/UTC" ]]; then
+        if timedatectl set-timezone "$desired_tz" 2>/dev/null; then
+            log_info "Set system timezone from '${cur_tz:-unset}' to '${desired_tz}'."
+        else
+            log_warn "Could not set timezone '${desired_tz}'."
+        fi
+    else
+        log_info "Preserving already-configured local timezone: ${cur_tz}"
+    fi
+}
+
 # Execute provisioning steps
 install_apt_packages
 install_niri
@@ -468,6 +592,9 @@ ensure_niri_service_paths
 configure_services_and_groups
 install_wayland_env_and_shims
 install_niri_config
+ensure_tty1_niri_autostart "${TARGET_HOME}/.bash_profile" "$([[ "$TARGET_USER" != "root" ]] && printf '%s:%s' "$TARGET_USER" "$TARGET_GROUP" || true)"
+ensure_tty1_niri_autostart "/etc/skel/.bash_profile"
+configure_windows_safe_clock
 
 # Detect hardware profile (Victus Full vs Celeron Compact vs VirtualBox)
 log_info "Detecting hardware profile..."

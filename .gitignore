@@ -3,3 +3,6 @@ isos/*.iso
 *.img
 *.vdi
 *.zip
+__pycache__/
+*.pyc
+*.pyo

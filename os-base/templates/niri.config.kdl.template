@@ -15,6 +15,7 @@ environment {
     QT_QPA_PLATFORM "wayland;xcb"
     QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
     GDK_BACKEND "wayland,x11,*"
+    GTK_A11Y "none"
     ELECTRON_OZONE_PLATFORM_HINT "auto"
     SDL_VIDEODRIVER "wayland"
     CLUTTER_BACKEND "wayland"
@@ -70,11 +71,9 @@ layout {
         proportion 0.618
     }
 
-    // 1px Wayland integer fallback approximating Juno's 0.8px Cool Ambient glass edge
+    // Disable compositor focus-ring & border so GTK4 owns a single clean 0.8px Liquid Glass hairline border
     focus-ring {
-        width 1
-        active-color "#b6c0ff"
-        inactive-color "#5a5fd640"
+        off
     }
 
     border {
@@ -82,9 +81,14 @@ layout {
     }
 }
 
-// Open desktop applications as normal free-floating, draggable, resizable windows
+// Dedicated background parking workspace for Juno minimize-to-tab (`--focus false`)
+workspace "juno-minimized"
+
+// Open desktop applications as clean rounded free-floating, draggable, resizable windows
 window-rule {
     open-floating true
+    geometry-corner-radius 14
+    clip-to-geometry true
 }
 
 // Flat, zero-overshoot architectural motion (native niri v25.02 easing curves; zero bounce/overshoot)
@@ -120,7 +124,10 @@ animations {
     }
 }
 
-// Daily-driver background services (uncomment/wire as provisioned in Phase 1 & Phase 3)
+// Daily-driver background services & Liquid Glass shell autostart
+spawn-at-startup "juno-session-autostart"
+spawn-at-startup "env" "GTK_A11Y=none" "/usr/local/bin/juno-shell-launch"
+// Optional manual overrides:
 // spawn-at-startup "wlsunset" "-l" "<LAT>" "-L" "<LON>"
 // spawn-at-startup "wl-paste" "--watch" "cliphist" "store"
 // spawn-at-startup "swayidle" "-w"

@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno OS Desktop</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    /* Atmospheric Theme Wallpaper (Airy Window Sill default, live-switchable across all 10 Juno themes) */
+    #wallpaper {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(66% 58% at 20% 24%, var(--bg-c) 0%, transparent 72%),
+        radial-gradient(56% 54% at 84% 78%, var(--accent-soft) 0%, transparent 74%),
+        linear-gradient(145deg, var(--bg-a) 0%, var(--bg-b) 56%, var(--bg-a) 100%);
+      transition: background 0.55s ease;
+    }
+
+    body.theme-sill #wallpaper {
+      background:
+        radial-gradient(66% 58% at 22% 20%, rgba(255, 253, 248, 0.72) 0%, transparent 68%),
+        radial-gradient(54% 48% at 78% 24%, rgba(232, 207, 160, 0.24) 0%, transparent 68%),
+        radial-gradient(56% 52% at 82% 80%, rgba(169, 201, 234, 0.44) 0%, transparent 72%),
+        linear-gradient(145deg, #c2d3e6 0%, #d9e5f2 54%, #eef4fa 100%);
+    }
+
+    #mediaWallpaper {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      display: none;
+      overflow: hidden;
+    }
+    #mediaWallpaper.active { display: block; }
+    #mediaWallpaper .media-bg-fit {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #mediaWallpaper img,
+    #mediaWallpaper video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #themeFxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Pre-rendered static offscreen PNG film/glass grain overlay (zero SVG filters, zero mix-blend-mode) */
+    #filmGrainOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0.045;
+      background-repeat: repeat;
+      background-size: 128px 128px;
+      transition: opacity 0.25s ease;
+    }
+
+    #brightnessOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      pointer-events: none;
+      background: #000000;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+
+    #nightLightOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9;
+      pointer-events: none;
+      background: rgba(255, 146, 54, 0.18);
+      mix-blend-mode: multiply;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    #nightLightOverlay.active { opacity: 1; }
+
+    /* Open Atmospheric Desktop Canvas + Centered Mond Clock */
+    #desktop {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-bottom: 40px;
+    }
+
+    .mond-clock {
+      text-align: center;
+      pointer-events: none;
+      max-width: 92vw;
+      transition: opacity 0.25s ease;
+    }
+    .mond-clock.hidden { opacity: 0; }
+
+    .mond-weekday {
+      font-size: clamp(24px, 3.6vw, 48px);
+      font-weight: 300;
+      letter-spacing: 0.40em;
+      text-indent: 0.40em;
+      text-transform: uppercase;
+      color: var(--text);
+      opacity: 0.88;
+      margin-bottom: 10px;
+    }
+
+    .mond-date {
+      font-size: clamp(11px, 1.15vw, 13.5px);
+      font-weight: 400;
+      letter-spacing: 0.34em;
+      text-indent: 0.34em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .mond-time {
+      font-size: clamp(16px, 1.8vw, 22px);
+      font-weight: 300;
+      letter-spacing: 0.28em;
+      text-indent: 0.28em;
+      color: var(--text);
+      opacity: 0.80;
+    }
+
+    /* Right-Click Desktop Context Menu (Zero Settings item per rules.md) */
+    #contextMenu {
+      position: fixed;
+      z-index: 40;
+      min-width: 196px;
+      border-radius: 16px;
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    #contextMenu.open { display: flex; }
+
+    .ctx-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      text-align: left;
+      width: 100%;
+    }
+    .ctx-item:hover { background: var(--pane-hover); }
+    .ctx-item svg.juno-ico { width: 14px; height: 14px; color: var(--muted); }
+    .ctx-sep { height: 0.8px; background: var(--border); margin: 4px 6px; }
+
+    .ctx-sub-wrap { position: relative; }
+    .ctx-sub-trigger { justify-content: space-between; }
+    .ctx-sub-trigger .ctx-left { display: inline-flex; align-items: center; gap: 10px; }
+    .ctx-submenu {
+      position: absolute;
+      top: -6px;
+      left: calc(100% + 6px);
+      min-width: 196px;
+      padding: 6px;
+      border-radius: 16px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 45;
+    }
+    .ctx-sub-wrap:hover > .ctx-submenu,
+    .ctx-sub-wrap.sub-open > .ctx-submenu { display: flex; }
+    .ctx-submenu.flip-left { left: auto; right: calc(100% + 6px); }
+    .ctx-check { margin-left: auto; font-size: 10px; color: var(--accent-text); font-weight: 600; }
+
+    /* Notification Toast Stack */
+    #toastStack {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .os-toast {
+      pointer-events: auto;
+      min-width: 240px;
+      max-width: 320px;
+      padding: 11px 14px;
+      border-radius: 15px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12px;
+      transition: opacity 0.2s ease;
+    }
+    .os-toast-title { font-weight: 600; font-size: 12px; color: var(--text); }
+    .os-toast-body { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body class="theme-sill">
+  <div id="wallpaper"></div>
+  <div id="mediaWallpaper" aria-hidden="true"></div>
+  <canvas id="themeFxCanvas" aria-hidden="true"></canvas>
+  <div id="filmGrainOverlay" aria-hidden="true"></div>
+  <div id="brightnessOverlay" aria-hidden="true"></div>
+  <div id="nightLightOverlay" aria-hidden="true"></div>
+
+  <main id="desktop" aria-label="Juno OS Desktop">
+    <div class="mond-clock" id="mondClock">
+      <div class="mond-weekday" id="mondWeekday">MONDAY</div>
+      <div class="mond-date" id="mondDate">28 DECEMBER 2026</div>
+      <div class="mond-time" id="mondTime">16:51</div>
+    </div>
+  </main>
+
+  <div id="contextMenu" class="glass-strong" role="menu">
+    <button type="button" class="ctx-item" data-ctx="terminal"><i data-icon="terminal"></i><span>New Terminal</span></button>
+    <button type="button" class="ctx-item" data-ctx="monitor"><i data-icon="activity"></i><span>Task Manager</span></button>
+    <button type="button" class="ctx-item" data-ctx="files"><i data-icon="folder"></i><span>Files</span></button>
+    <div class="ctx-sep"></div>
+    <div class="ctx-sub-wrap" id="ctxDisplayWrap">
+      <button type="button" class="ctx-item ctx-sub-trigger" id="ctxDisplayTrigger">
+        <span class="ctx-left"><i data-icon="monitor"></i><span>Display</span></span>
+        <i data-icon="chevron-right" data-size="13"></i>
+      </button>
+      <div class="ctx-submenu glass-strong" id="ctxDisplaySubmenu" role="menu">
+        <button type="button" class="ctx-item" data-display="toggle-clock"><i data-icon="clock"></i><span>Desktop Clock</span><span class="ctx-check" id="chkClock">On</span></button>
+        <div class="ctx-sep"></div>
+        <button type="button" class="ctx-item" data-display="dock-bottom"><i data-icon="panel-bottom"></i><span>Dock Bottom</span><span class="ctx-check" id="chkDockBottom">●</span></button>
+        <button type="button" class="ctx-item" data-display="dock-top"><i data-icon="panel-top"></i><span>Dock Top</span><span class="ctx-check" id="chkDockTop"></span></button>
+        <button type="button" class="ctx-item" data-display="dock-left"><i data-icon="panel-left"></i><span>Dock Left</span><span class="ctx-check" id="chkDockLeft"></span></button>
+        <button type="button" class="ctx-item" data-display="dock-right"><i data-icon="panel-right"></i><span>Dock Right</span><span class="ctx-check" id="chkDockRight"></span></button>
+      </div>
+    </div>
+    <button type="button" class="ctx-item" data-ctx="screenshot"><i data-icon="crop"></i><span>Screenshot</span></button>
+    <button type="button" class="ctx-item" data-ctx="nightlight"><i data-icon="sunset"></i><span>Night Light</span></button>
+    <button type="button" class="ctx-item" data-ctx="themes"><i data-icon="palette"></i><span>Themes</span></button>
+    <div class="ctx-sep"></div>
+    <button type="button" class="ctx-item" data-ctx="lock"><i data-icon="lock"></i><span>Lock</span></button>
+  </div>
+
+  <div id="toastStack" aria-live="polite"></div>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/optics.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    let shellState = {
+      theme: 'sill',
+      isCompact: false,
+      isVirtualBox: false,
+      filmGrain: 'auto',
+      backgroundMotion: 'follow',
+      wallpaperMode: 'theme',
+      photoUrl: '',
+      videoUrl: '',
+      timeFormat: '24h',
+      nightLight: false,
+      dockEdge: 'bottom',
+      showDesktopIcons: true,
+      iconSize: 'medium',
+      showDesktopClock: true
+    };
+
+    let bgState = {
+      mode: 'dynamic',
+      dynamicStyle: 'theme',
+      fit: 'fill',
+      fitCss: { backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center center' },
+      solidColor: '#181b4a',
+      activeImageUrl: ''
+    };
+
+    function effectiveDynamicMode() {
+      if (bgState.mode === 'solid') return 'solid';
+      if ((bgState.mode === 'picture' || bgState.mode === 'slideshow') && bgState.activeImageUrl) {
+        return bgState.mode;
+      }
+      if (bgState.mode === 'dynamic' && bgState.dynamicStyle === 'cycle_24h') return 'cycle_24h';
+      return shellState.wallpaperMode || 'theme';
+    }
+
+    function hexLum(rawHex) {
+      const clean = String(rawHex || '#181b4a').replace('#', '').trim();
+      const n = parseInt(clean.length === 6 ? clean : '181b4a', 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    }
+
+    const fxCanvas = document.getElementById('themeFxCanvas');
+    const fxCtx = fxCanvas.getContext('2d');
+    const wallpaperEl = document.getElementById('wallpaper');
+    const optCanvas = document.createElement('canvas');
+    optCanvas.width = 240;
+    optCanvas.height = 150;
+    const optCtx = optCanvas.getContext('2d', { willReadFrequently: true });
+
+    let fxParticles = [];
+    let fxBirds = [];
+    let fxTime = 0;
+    let lastDraw = 0;
+    let desktopPaused = false;
+    let fxRafId = 0;
+    let loadedPhotoImg = null;
+    let lastCycleSample = null;
+    let lastCyclePaletteKey = '';
+    let lastSnapshotTs = 0;
+    let lastCompactCycleTs = 0;
+    let hasSentInitialSnapshot = false;
+
+    /* Pre-render static 128x128 dual-polarity film/glass grain once to a PNG data-URI (0% ongoing CPU) */
+    (function initCachedGrainTile() {
+      const ov = document.getElementById('filmGrainOverlay');
+      if (!ov) return;
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const g = c.getContext('2d');
+      const img = g.createImageData(128, 128);
+      const d = img.data;
+      let s = 0x5A5FD6B6;
+      for (let i = 0; i < 128 * 128; i++) {
+        s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+        const v = s & 255;
+        const o = i * 4;
+        if (v > 178) {
+          d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = Math.min(200, (v - 178) * 3);
+        } else if (v < 72) {
+          d[o] = 0; d[o + 1] = 0; d[o + 2] = 0; d[o + 3] = Math.min(180, (72 - v) * 2.5);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      ov.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
+    })();
+
+    function resizeFx() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      fxCanvas.width = Math.max(320, Math.round(window.innerWidth * dpr));
+      fxCanvas.height = Math.max(240, Math.round(window.innerHeight * dpr));
+    }
+    window.addEventListener('resize', resizeFx);
+    resizeFx();
+
+    function seedParticles() {
+      const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+      const mode = shellState.wallpaperMode === 'cycle_24h'
+        ? 'cycle_24h'
+        : (shellState.backgroundMotion === 'follow' ? t.bgMode : shellState.backgroundMotion);
+      const count = (mode === 'rain' || mode === 'cycle_24h') ? 84 : (mode === 'stars' ? 78 : (mode === 'petals' || mode === 'lanterns' ? 28 : 42));
+      fxParticles = [];
+      for (let i = 0; i < count; i++) {
+        fxParticles.push({
+          x: Math.random(),
+          y: Math.random(),
+          r: 0.9 + Math.random() * 2.4,
+          vx: (Math.random() - 0.5) * 0.0004,
+          vy: 0.0003 + Math.random() * 0.0011,
+          phase: Math.random() * Math.PI * 2,
+          rot: Math.random() * Math.PI * 2
+        });
+      }
+      fxBirds = [
+        { x: 0.22, y: 0.25, speed: 0.00028, span: 15, phase: 0.2 },
+        { x: 0.28, y: 0.28, speed: 0.00024, span: 12, phase: 1.7 },
+        { x: 0.34, y: 0.23, speed: 0.00026, span: 10, phase: 3.1 }
+      ];
+    }
+
+    function apply24hWallpaperGradient(cyc, force) {
+      if (!cyc || !wallpaperEl) return;
+      const key = `${cyc.bgA}|${cyc.bgB}|${cyc.bgC}|${cyc.accentHex}|${cyc.isLight}`;
+      if (!force && key === lastCyclePaletteKey) return;
+      lastCyclePaletteKey = key;
+      const accSoft = `rgba(${cyc.accent[0]}, ${cyc.accent[1]}, ${cyc.accent[2]}, ${cyc.isLight ? 0.16 : 0.22})`;
+      wallpaperEl.style.background =
+        `radial-gradient(66% 58% at 22% 20%, ${cyc.bgC} 0%, transparent 72%), ` +
+        `radial-gradient(56% 54% at 84% 78%, ${accSoft} 0%, transparent 74%), ` +
+        `linear-gradient(145deg, ${cyc.bgA} 0%, ${cyc.bgB} 56%, ${cyc.bgA} 100%)`;
+      window.junoApplyDynamicPalette(cyc);
+    }
+
+    function drawCrossfaded24hFx(w, h, cyc, dtScale) {
+      const weights = (cyc && cyc.fxWeights) || {};
+      const drawWithAlpha = (key, fn) => {
+        const wt = weights[key] || 0;
+        if (wt <= 0.015) return;
+        fxCtx.save();
+        fxCtx.globalAlpha = Math.min(1, wt);
+        fn(wt);
+        fxCtx.restore();
+      };
+
+      drawWithAlpha('mist', () => {
+        for (let i = 0; i < 3; i++) {
+          const cx = w * (0.26 + i * 0.24 + Math.sin(fxTime * 0.16 + i * 2.1) * 0.06);
+          const cy = h * (0.34 + (i % 2) * 0.28 + Math.cos(fxTime * 0.12 + i) * 0.05);
+          const rx = Math.max(w, h) * 0.42;
+          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, rx);
+          g.addColorStop(0, 'rgba(216, 216, 210, 0.09)');
+          g.addColorStop(1, 'rgba(216, 216, 210, 0)');
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath(); fxCtx.arc(cx, cy, rx, 0, Math.PI * 2); fxCtx.fill();
+        }
+      });
+
+      drawWithAlpha('stars', () => {
+        fxParticles.forEach((p) => {
+          p.y -= (0.00022 + p.vy * 0.08) * dtScale;
+          if (p.y < -0.03) p.y = 1.03;
+          const tw = 0.24 + 0.56 * Math.pow(Math.sin(fxTime * 1.15 + p.phase), 2);
+          fxCtx.fillStyle = `rgba(216, 219, 255, ${tw})`;
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r * 1.05, 0, Math.PI * 2); fxCtx.fill();
+        });
+      });
+
+      drawWithAlpha('horizon', () => {
+        const cols = ['#0b4c85', '#0b72a8', '#b9d3ee'];
+        cols.forEach((hex, idx) => {
+          fxCtx.beginPath();
+          const baseY = h * (0.64 + idx * 0.10);
+          fxCtx.moveTo(0, h);
+          for (let x = 0; x <= w; x += Math.max(24, w / 28)) {
+            const y = baseY + Math.sin((x / w) * Math.PI * (2.1 + idx * 0.4) + fxTime * (0.5 + idx * 0.18) + idx) * (18 + idx * 7);
+            fxCtx.lineTo(x, y);
+          }
+          fxCtx.lineTo(w, h);
+          fxCtx.closePath();
+          fxCtx.fillStyle = window.junoHexAlpha(hex, 0.11 + idx * 0.035);
+          fxCtx.fill();
+        });
+      });
+
+      drawWithAlpha('petals', () => {
+        fxParticles.slice(0, 32).forEach((p) => {
+          p.x += (Math.sin(fxTime + p.phase) * 0.00065 + 0.00042) * dtScale;
+          p.y += (0.001 + p.vy * 0.55) * dtScale;
+          p.rot += 0.017 * dtScale;
+          if (p.y > 1.06) { p.y = -0.04; p.x = Math.random(); }
+          if (p.x > 1.06) p.x = -0.04;
+          fxCtx.save();
+          fxCtx.translate(p.x * w, p.y * h);
+          fxCtx.rotate(p.rot);
+          fxCtx.fillStyle = 'rgba(255, 186, 170, 0.42)';
+          fxCtx.beginPath();
+          fxCtx.ellipse(0, 0, p.r * 3.0, p.r * 1.4, 0, 0, Math.PI * 2);
+          fxCtx.fill();
+          fxCtx.restore();
+        });
+      });
+
+      drawWithAlpha('sunbeams', () => {
+        const sunX = w * (0.26 + Math.sin(fxTime * 0.18) * 0.06);
+        const sunY = h * (0.18 + Math.cos(fxTime * 0.14) * 0.04);
+        const sun = fxCtx.createRadialGradient(sunX, sunY, 12, sunX, sunY, Math.max(w, h) * 0.54);
+        sun.addColorStop(0, 'rgba(255, 251, 240, 0.24)');
+        sun.addColorStop(0.5, 'rgba(232, 207, 160, 0.10)');
+        sun.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        fxCtx.fillStyle = sun;
+        fxCtx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 3; i++) {
+          const drift = Math.sin(fxTime * 0.30 + i * 1.4) * w * 0.022;
+          const grad = fxCtx.createLinearGradient(w * (0.15 + i * 0.28) + drift, 0, w * (0.35 + i * 0.28) + drift, h);
+          grad.addColorStop(0, 'rgba(255, 252, 244, 0.15)');
+          grad.addColorStop(0.6, 'rgba(232, 207, 160, 0.055)');
+          grad.addColorStop(1, 'transparent');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.moveTo(w * (0.08 + i * 0.28) + drift, 0);
+          fxCtx.lineTo(w * (0.22 + i * 0.28) + drift, 0);
+          fxCtx.lineTo(w * (0.48 + i * 0.28) + drift, h);
+          fxCtx.lineTo(w * (0.32 + i * 0.28) + drift, h);
+          fxCtx.closePath();
+          fxCtx.fill();
+        }
+        fxParticles.slice(0, 36).forEach((p, idx) => {
+          p.x += Math.sin(fxTime * 0.45 + p.phase) * 0.00022 * dtScale;
+          p.y -= 0.00018 * dtScale;
+          if (p.y < -0.02) p.y = 1.02;
+          fxCtx.fillStyle = idx % 3 === 0 ? 'rgba(184, 146, 66, 0.24)' : 'rgba(29, 90, 148, 0.20)';
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r * 1.25, 0, Math.PI * 2); fxCtx.fill();
+        });
+        // Minimalist drifting Window Sill silhouettes
+        fxCtx.strokeStyle = 'rgba(29, 90, 148, 0.24)';
+        fxCtx.lineWidth = 1.35;
+        fxCtx.lineCap = 'round';
+        fxBirds.forEach((b) => {
+          b.x += b.speed * dtScale;
+          if (b.x > 1.08) b.x = -0.08;
+          const bx = b.x * w;
+          const by = (b.y + Math.sin(fxTime * 0.7 + b.phase) * 0.012) * h;
+          const flap = Math.sin(fxTime * 3.1 + b.phase) * 3.5;
+          fxCtx.beginPath();
+          fxCtx.moveTo(bx - b.span, by + flap);
+          fxCtx.quadraticCurveTo(bx - b.span * 0.5, by - 5, bx, by);
+          fxCtx.quadraticCurveTo(bx + b.span * 0.5, by - 5, bx + b.span, by + flap);
+          fxCtx.stroke();
+        });
+      });
+
+      drawWithAlpha('rain', () => {
+        fxCtx.strokeStyle = 'rgba(130, 204, 252, 0.30)';
+        fxCtx.lineWidth = 1.1;
+        fxParticles.forEach((p) => {
+          p.x -= 0.0014 * dtScale;
+          p.y += (0.011 + p.vy * 4) * dtScale;
+          if (p.y > 1.05) { p.y = -0.05; p.x = Math.random() * 1.15; }
+          const px = p.x * w, py = p.y * h;
+          fxCtx.beginPath(); fxCtx.moveTo(px, py); fxCtx.lineTo(px - 6, py + 24); fxCtx.stroke();
+        });
+      });
+
+      drawWithAlpha('golden', () => {
+        for (let i = 0; i < 3; i++) {
+          const drift = Math.sin(fxTime * 0.25 + i * 1.6) * w * 0.025;
+          const grad = fxCtx.createLinearGradient(w * (0.08 + i * 0.30) + drift, h, w * (0.42 + i * 0.22) + drift, 0);
+          grad.addColorStop(0, 'rgba(247, 186, 37, 0.16)');
+          grad.addColorStop(0.55, 'rgba(232, 161, 23, 0.05)');
+          grad.addColorStop(1, 'transparent');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.moveTo(w * (0.04 + i * 0.30) + drift, h);
+          fxCtx.lineTo(w * (0.20 + i * 0.30) + drift, h);
+          fxCtx.lineTo(w * (0.48 + i * 0.24) + drift, 0);
+          fxCtx.lineTo(w * (0.30 + i * 0.24) + drift, 0);
+          fxCtx.closePath();
+          fxCtx.fill();
+        }
+        fxParticles.slice(0, 36).forEach((p) => {
+          p.y -= 0.0003 * dtScale;
+          if (p.y < -0.02) p.y = 1.02;
+          fxCtx.fillStyle = 'rgba(255, 224, 138, 0.34)';
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r * 1.15, 0, Math.PI * 2); fxCtx.fill();
+        });
+      });
+
+      drawWithAlpha('embers', () => {
+        fxParticles.slice(0, 36).forEach((p) => {
+          p.y -= (0.00075 + p.vy * 0.45) * dtScale;
+          p.x += Math.sin(fxTime * 0.9 + p.phase) * 0.00045 * dtScale;
+          if (p.y < -0.04) { p.y = 1.04; p.x = Math.random(); }
+          const ex = p.x * w, ey = p.y * h;
+          fxCtx.fillStyle = 'rgba(248, 178, 85, 0.46)';
+          fxCtx.beginPath(); fxCtx.arc(ex, ey, p.r * 1.1, 0, Math.PI * 2); fxCtx.fill();
+        });
+      });
+
+      drawWithAlpha('lanterns', () => {
+        fxParticles.slice(0, 26).forEach((p) => {
+          p.y -= (0.00062 + p.vy * 0.32) * dtScale;
+          p.x += Math.sin(fxTime * 0.72 + p.phase) * 0.00038 * dtScale;
+          if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
+          const lx = p.x * w, ly = p.y * h, rad = p.r * 5.2;
+          const pulse = 0.70 + 0.24 * Math.sin(fxTime * 1.7 + p.phase);
+          const g = fxCtx.createRadialGradient(lx, ly, 1, lx, ly, rad);
+          g.addColorStop(0, `rgba(255, 210, 130, ${0.55 * pulse})`);
+          g.addColorStop(0.5, `rgba(217, 136, 61, ${0.22 * pulse})`);
+          g.addColorStop(1, 'rgba(217, 136, 61, 0)');
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath(); fxCtx.arc(lx, ly, rad, 0, Math.PI * 2); fxCtx.fill();
+        });
+      });
+
+      drawWithAlpha('aurora', () => {
+        const cols = ['#2c3f9f', '#5d52cf', '#7a62d4'];
+        cols.forEach((hex, idx) => {
+          const cx = w * (0.24 + idx * 0.26 + Math.sin(fxTime * (0.22 + idx * 0.05) + idx * 2) * 0.08);
+          const cy = h * (0.26 + idx * 0.25 + Math.cos(fxTime * 0.18 + idx) * 0.05);
+          const rx = Math.max(w, h) * 0.42;
+          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, rx);
+          g.addColorStop(0, window.junoHexAlpha(hex, 0.26));
+          g.addColorStop(1, window.junoHexAlpha(hex, 0));
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath(); fxCtx.arc(cx, cy, rx, 0, Math.PI * 2); fxCtx.fill();
+        });
+      });
+    }
+
+    function emitOpticalSnapshot(force) {
+      if (desktopPaused && !force) return;
+      const nowMs = Date.now();
+      if (!force && lastSnapshotTs && (nowMs - lastSnapshotTs) < 800) return;
+      lastSnapshotTs = nowMs;
+
+      const bw = optCanvas.width;
+      const bh = optCanvas.height;
+      const effMode = effectiveDynamicMode();
+      let source = effMode;
+      let bgA = '#c2d3e6', bgB = '#d9e5f2', bgC = '#eef4fa';
+
+      let drewPhoto = false;
+      if (effMode === 'solid') {
+        const col = bgState.solidColor || '#181b4a';
+        bgA = col; bgB = col; bgC = col;
+        optCtx.fillStyle = col;
+        optCtx.fillRect(0, 0, bw, bh);
+        const lum = hexLum(col);
+        const glow = optCtx.createRadialGradient(bw * 0.28, bh * 0.22, 4, bw * 0.28, bh * 0.22, bw * 0.65);
+        glow.addColorStop(0, lum > 0.56 ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.20)');
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        optCtx.fillStyle = glow;
+        optCtx.fillRect(0, 0, bw, bh);
+      } else if ((effMode === 'picture' || effMode === 'slideshow' || effMode === 'photo') && loadedPhotoImg && loadedPhotoImg.naturalWidth > 0) {
+        try {
+          const sw = loadedPhotoImg.naturalWidth;
+          const sh = loadedPhotoImg.naturalHeight;
+          const fit = bgState.fit || 'fill';
+          optCtx.fillStyle = (window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill).a;
+          optCtx.fillRect(0, 0, bw, bh);
+          if (fit === 'stretch') {
+            optCtx.drawImage(loadedPhotoImg, 0, 0, bw, bh);
+          } else if (fit === 'fit') {
+            const sc = Math.min(bw / sw, bh / sh);
+            const dw = sw * sc, dh = sh * sc;
+            optCtx.drawImage(loadedPhotoImg, (bw - dw) * 0.5, (bh - dh) * 0.5, dw, dh);
+          } else if (fit === 'center') {
+            const sc = Math.min(1, Math.min(bw / sw, bh / sh));
+            const dw = sw * sc, dh = sh * sc;
+            optCtx.drawImage(loadedPhotoImg, (bw - dw) * 0.5, (bh - dh) * 0.5, dw, dh);
+          } else {
+            const sc = Math.max(bw / sw, bh / sh);
+            const dw = sw * sc, dh = sh * sc;
+            optCtx.drawImage(loadedPhotoImg, (bw - dw) * 0.5, (bh - dh) * 0.5, dw, dh);
+          }
+          drewPhoto = true;
+        } catch (_) {
+          drewPhoto = false;
+        }
+      }
+
+      if (!drewPhoto && effMode !== 'solid') {
+        if (effMode === 'cycle_24h') {
+          const cyc = window.junoSample24hCycle();
+          lastCycleSample = cyc;
+          bgA = cyc.bgA; bgB = cyc.bgB; bgC = cyc.bgC;
+          const grad = optCtx.createLinearGradient(0, 0, bw, bh);
+          grad.addColorStop(0, bgA);
+          grad.addColorStop(0.55, bgB);
+          grad.addColorStop(1, bgC);
+          optCtx.fillStyle = grad;
+          optCtx.fillRect(0, 0, bw, bh);
+
+          const lx = cyc.isLight ? bw * 0.26 : bw * 0.72;
+          const ly = cyc.isLight ? bh * 0.20 : bh * 0.74;
+          const glow = optCtx.createRadialGradient(lx, ly, 4, lx, ly, bw * 0.62);
+          glow.addColorStop(0, cyc.isLight ? 'rgba(255, 250, 236, 0.76)' : `rgba(${cyc.accent[0]}, ${cyc.accent[1]}, ${cyc.accent[2]}, 0.56)`);
+          glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          optCtx.fillStyle = glow;
+          optCtx.fillRect(0, 0, bw, bh);
+        } else {
+          source = 'theme';
+          const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+          bgA = t.a; bgB = t.b; bgC = t.c;
+          const grad = optCtx.createLinearGradient(0, 0, bw, bh);
+          grad.addColorStop(0, bgA);
+          grad.addColorStop(0.55, bgB);
+          grad.addColorStop(1, bgC);
+          optCtx.fillStyle = grad;
+          optCtx.fillRect(0, 0, bw, bh);
+
+          const lx = t.light ? bw * 0.24 : bw * 0.76;
+          const ly = t.light ? bh * 0.20 : bh * 0.74;
+          const glow = optCtx.createRadialGradient(lx, ly, 4, lx, ly, bw * 0.62);
+          glow.addColorStop(0, t.light ? 'rgba(255, 252, 240, 0.78)' : window.junoHexAlpha(t.prompt, 0.52));
+          glow.addColorStop(0.52, t.light ? 'rgba(232, 207, 160, 0.28)' : window.junoHexAlpha(t.accent, 0.20));
+          glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          optCtx.fillStyle = glow;
+          optCtx.fillRect(0, 0, bw, bh);
+        }
+      }
+
+      let light = { lightX: 0.28, lightY: 0.20, lightRgb: [255, 248, 232], avgLum: 0.84, isLight: true };
+      let dataUrl = '';
+      try {
+        const imgData = optCtx.getImageData(0, 0, bw, bh);
+        if (window.junoAnalyzeLightSource) {
+          light = window.junoAnalyzeLightSource(imgData, bw, bh);
+        }
+        dataUrl = optCanvas.toDataURL('image/jpeg', 0.72);
+      } catch (_) {}
+
+      window.junoPostShell({
+        action: 'opticalSnapshot',
+        payload: {
+          source: drewPhoto ? (effMode === 'slideshow' ? 'slideshow' : 'photo') : source,
+          bgA, bgB, bgC,
+          lightX: light.lightX,
+          lightY: light.lightY,
+          lightRgb: light.lightRgb,
+          avgLum: light.avgLum,
+          isLight: light.isLight,
+          dataUrl
+        }
+      });
+    }
+
+    function drawStaticBackdropFrame() {
+      const w = fxCanvas.width, h = fxCanvas.height;
+      fxCtx.clearRect(0, 0, w, h);
+      if (effectiveDynamicMode() === 'cycle_24h') {
+        const cyc = window.junoSample24hCycle();
+        lastCycleSample = cyc;
+        apply24hWallpaperGradient(cyc, true);
+        drawCrossfaded24hFx(w, h, cyc, 0);
+        return;
+      }
+      const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+      if (t.light) {
+        for (let i = 0; i < 3; i++) {
+          const grad = fxCtx.createLinearGradient(w * (0.15 + i * 0.28), 0, w * (0.35 + i * 0.28), h);
+          grad.addColorStop(0, 'rgba(255, 251, 242, 0.14)');
+          grad.addColorStop(0.55, 'rgba(232, 207, 160, 0.06)');
+          grad.addColorStop(1, 'transparent');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.moveTo(w * (0.08 + i * 0.28), 0);
+          fxCtx.lineTo(w * (0.22 + i * 0.28), 0);
+          fxCtx.lineTo(w * (0.48 + i * 0.28), h);
+          fxCtx.lineTo(w * (0.32 + i * 0.28), h);
+          fxCtx.closePath();
+          fxCtx.fill();
+        }
+      }
+      fxParticles.slice(0, 18).forEach((p) => {
+        fxCtx.fillStyle = window.junoHexAlpha(t.light ? t.accent : t.star, t.light ? 0.22 : 0.34);
+        fxCtx.beginPath();
+        fxCtx.arc(p.x * w, p.y * h, p.r * 1.2, 0, Math.PI * 2);
+        fxCtx.fill();
+      });
+    }
+
+    function ensureDesktopLoop() {
+      const eff = effectiveDynamicMode();
+      const isAnimatedMode = eff === 'theme' || eff === 'cycle_24h';
+      const shouldRun = !desktopPaused && !shellState.isCompact && shellState.backgroundMotion !== 'off' && isAnimatedMode;
+      if (shouldRun) {
+        if (!fxRafId) {
+          lastDraw = 0;
+          fxRafId = requestAnimationFrame(stepFx);
+        }
+      } else {
+        if (fxRafId) {
+          cancelAnimationFrame(fxRafId);
+          fxRafId = 0;
+        }
+        if (!isAnimatedMode) {
+          fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        }
+      }
+    }
+
+    window.__junoSetDesktopPaused = function (paused) {
+      desktopPaused = Boolean(paused);
+      ensureDesktopLoop();
+    };
+
+    function stepFx(ts) {
+      fxRafId = 0;
+      const eff = effectiveDynamicMode();
+      const isAnimatedMode = eff === 'theme' || eff === 'cycle_24h';
+      if (desktopPaused || shellState.isCompact || shellState.backgroundMotion === 'off' || !isAnimatedMode) {
+        return;
+      }
+      // Steady 30 FPS cap on VirtualBox, smooth 60 FPS on bare-metal full_victus
+      const frameMs = shellState.isVirtualBox ? 33 : 16;
+      if (lastDraw && ts - lastDraw < frameMs) {
+        fxRafId = requestAnimationFrame(stepFx);
+        return;
+      }
+      const dtScale = lastDraw ? Math.min(2.2, (ts - lastDraw) / 33) : 1.0;
+      lastDraw = ts;
+
+      const w = fxCanvas.width, h = fxCanvas.height;
+      fxCtx.clearRect(0, 0, w, h);
+      fxTime += 0.018 * dtScale;
+
+      if (eff === 'cycle_24h') {
+        const cyc = window.junoSample24hCycle();
+        lastCycleSample = cyc;
+        apply24hWallpaperGradient(cyc);
+        drawCrossfaded24hFx(w, h, cyc, dtScale);
+        fxRafId = requestAnimationFrame(stepFx);
+        return;
+      }
+
+      const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+      const mode = shellState.backgroundMotion === 'follow' ? (t.key === 'sill' ? 'sill' : t.bgMode) : shellState.backgroundMotion;
+
+      if (mode === 'sill') {
+        // Airy warm-frost Window Sill afternoon sunbeams (prototype parity: subtle warm white + #e8cfa0 sand glow + floating motes)
+        const sunX = w * (0.26 + Math.sin(fxTime * 0.18) * 0.07);
+        const sunY = h * (0.18 + Math.cos(fxTime * 0.14) * 0.04);
+        const sun = fxCtx.createRadialGradient(sunX, sunY, 12, sunX, sunY, Math.max(w, h) * 0.54);
+        sun.addColorStop(0, 'rgba(255, 251, 240, 0.22)');
+        sun.addColorStop(0.5, 'rgba(232, 207, 160, 0.09)');
+        sun.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        fxCtx.fillStyle = sun;
+        fxCtx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 3; i++) {
+          const drift = Math.sin(fxTime * 0.30 + i * 1.4) * w * 0.022;
+          const grad = fxCtx.createLinearGradient(w * (0.15 + i * 0.28) + drift, 0, w * (0.35 + i * 0.28) + drift, h);
+          grad.addColorStop(0, 'rgba(255, 252, 244, 0.14)');
+          grad.addColorStop(0.6, 'rgba(232, 207, 160, 0.05)');
+          grad.addColorStop(1, 'transparent');
+          fxCtx.fillStyle = grad;
+          fxCtx.beginPath();
+          fxCtx.moveTo(w * (0.08 + i * 0.28) + drift, 0);
+          fxCtx.lineTo(w * (0.22 + i * 0.28) + drift, 0);
+          fxCtx.lineTo(w * (0.48 + i * 0.28) + drift, h);
+          fxCtx.lineTo(w * (0.32 + i * 0.28) + drift, h);
+          fxCtx.closePath();
+          fxCtx.fill();
+        }
+        fxParticles.forEach((p, idx) => {
+          p.x += Math.sin(fxTime * 0.5 + p.phase) * 0.00025;
+          p.y -= 0.0002;
+          if (p.y < -0.02) p.y = 1.02;
+          const moteCol = (idx % 3 === 0) ? t.star : t.accent;
+          fxCtx.fillStyle = window.junoHexAlpha(moteCol, 0.22);
+          fxCtx.beginPath();
+          fxCtx.arc(p.x * w, p.y * h, p.r * 1.35, 0, Math.PI * 2);
+          fxCtx.fill();
+        });
+      } else if (mode === 'rain') {
+        fxCtx.strokeStyle = window.junoHexAlpha(t.prompt, 0.30);
+        fxCtx.lineWidth = 1.1;
+        fxParticles.forEach((p) => {
+          p.x -= 0.0014;
+          p.y += 0.011 + p.vy * 4;
+          if (p.y > 1.05) { p.y = -0.05; p.x = Math.random() * 1.15; }
+          const px = p.x * w, py = p.y * h;
+          fxCtx.beginPath(); fxCtx.moveTo(px, py); fxCtx.lineTo(px - 6, py + 24); fxCtx.stroke();
+        });
+      } else if (mode === 'petals') {
+        fxParticles.forEach((p) => {
+          p.x += Math.sin(fxTime + p.phase) * 0.0007 + 0.00045;
+          p.y += 0.0011 + p.vy * 0.6;
+          p.rot += 0.018;
+          if (p.y > 1.06) { p.y = -0.04; p.x = Math.random(); }
+          if (p.x > 1.06) p.x = -0.04;
+          fxCtx.save();
+          fxCtx.translate(p.x * w, p.y * h);
+          fxCtx.rotate(p.rot);
+          fxCtx.fillStyle = window.junoHexAlpha('#ffb7cb', 0.42);
+          fxCtx.beginPath();
+          fxCtx.ellipse(0, 0, p.r * 3.1, p.r * 1.45, 0, 0, Math.PI * 2);
+          fxCtx.fill();
+          fxCtx.restore();
+        });
+      } else if (mode === 'lanterns') {
+        fxParticles.forEach((p) => {
+          p.y -= 0.00065 + p.vy * 0.35;
+          p.x += Math.sin(fxTime * 0.75 + p.phase) * 0.0004;
+          if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
+          const lx = p.x * w, ly = p.y * h, rad = p.r * 5.2;
+          const pulse = 0.68 + 0.25 * Math.sin(fxTime * 1.8 + p.phase);
+          const g = fxCtx.createRadialGradient(lx, ly, 1, lx, ly, rad);
+          g.addColorStop(0, `rgba(255, 210, 130, ${0.55 * pulse})`);
+          g.addColorStop(0.5, `rgba(217, 136, 61, ${0.22 * pulse})`);
+          g.addColorStop(1, 'rgba(217, 136, 61, 0)');
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath(); fxCtx.arc(lx, ly, rad, 0, Math.PI * 2); fxCtx.fill();
+        });
+      } else if (mode === 'aurora') {
+        [t.b1, t.b2, t.b3].forEach((hex, idx) => {
+          const cx = w * (0.24 + idx * 0.26 + Math.sin(fxTime * (0.22 + idx * 0.05) + idx * 2) * 0.08);
+          const cy = h * (0.26 + idx * 0.25 + Math.cos(fxTime * 0.18 + idx) * 0.05);
+          const rx = Math.max(w, h) * 0.42;
+          const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, rx);
+          g.addColorStop(0, window.junoHexAlpha(hex, 0.26));
+          g.addColorStop(1, window.junoHexAlpha(hex, 0));
+          fxCtx.fillStyle = g;
+          fxCtx.beginPath(); fxCtx.arc(cx, cy, rx, 0, Math.PI * 2); fxCtx.fill();
+        });
+        fxParticles.forEach((p) => {
+          p.y -= 0.00025;
+          if (p.y < -0.03) p.y = 1.03;
+          fxCtx.fillStyle = window.junoHexAlpha(t.star, 0.24 + 0.35 * Math.abs(Math.sin(fxTime + p.phase)));
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r, 0, Math.PI * 2); fxCtx.fill();
+        });
+      } else if (mode === 'waves') {
+        [t.glow, t.accent, t.prompt].forEach((hex, idx) => {
+          fxCtx.beginPath();
+          const baseY = h * (0.64 + idx * 0.11);
+          fxCtx.moveTo(0, h);
+          for (let x = 0; x <= w; x += Math.max(24, w / 28)) {
+            const y = baseY + Math.sin((x / w) * Math.PI * (2.2 + idx * 0.5) + fxTime * (0.6 + idx * 0.2) + idx) * (20 + idx * 8);
+            fxCtx.lineTo(x, y);
+          }
+          fxCtx.lineTo(w, h);
+          fxCtx.closePath();
+          fxCtx.fillStyle = window.junoHexAlpha(hex, 0.10 + idx * 0.04);
+          fxCtx.fill();
+        });
+        fxParticles.forEach((p) => {
+          p.y -= 0.0003;
+          if (p.y < -0.03) p.y = 1.03;
+          fxCtx.fillStyle = window.junoHexAlpha(t.star, 0.25);
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r * 1.1, 0, Math.PI * 2); fxCtx.fill();
+        });
+      } else {
+        // stars (cool, mirage)
+        fxParticles.forEach((p) => {
+          p.y -= 0.00028 + p.vy * 0.12;
+          if (p.y < -0.03) p.y = 1.03;
+          const tw = 0.22 + 0.58 * Math.pow(Math.sin(fxTime * 1.2 + p.phase), 2);
+          fxCtx.fillStyle = window.junoHexAlpha(t.star, tw);
+          fxCtx.beginPath(); fxCtx.arc(p.x * w, p.y * h, p.r * 1.05, 0, Math.PI * 2); fxCtx.fill();
+        });
+      }
+      fxRafId = requestAnimationFrame(stepFx);
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+      const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+      const h24 = now.getHours();
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      let timeStr = `${String(h24).padStart(2, '0')}:${mm}`;
+      if (shellState.timeFormat === '12h') {
+        const p = h24 >= 12 ? 'PM' : 'AM';
+        const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+        timeStr = `${h12}:${mm} ${p}`;
+      }
+      document.getElementById('mondWeekday').textContent = days[now.getDay()];
+      document.getElementById('mondDate').textContent = `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+      document.getElementById('mondTime').textContent = timeStr;
+    }
+
+    function applyMediaWallpaper() {
+      const box = document.getElementById('mediaWallpaper');
+      box.innerHTML = '';
+      box.classList.remove('active');
+      loadedPhotoImg = null;
+      const eff = effectiveDynamicMode();
+      const imageUrl = (eff === 'picture' || eff === 'slideshow')
+        ? (bgState.activeImageUrl || '')
+        : (eff === 'photo' ? (shellState.photoUrl || '') : '');
+
+      if (imageUrl) {
+        const fitCss = bgState.fitCss || {
+          backgroundSize: 'cover',
+          backgroundRepeat: 'no-repeat',
+          backgroundPosition: 'center center'
+        };
+        const layer = document.createElement('div');
+        layer.className = 'media-bg-fit';
+        layer.style.backgroundImage = `url("${imageUrl.replace(/"/g, '\\"')}")`;
+        layer.style.backgroundSize = fitCss.backgroundSize || 'cover';
+        layer.style.backgroundRepeat = fitCss.backgroundRepeat || 'no-repeat';
+        layer.style.backgroundPosition = fitCss.backgroundPosition || 'center center';
+        box.appendChild(layer);
+        box.classList.add('active');
+
+        const probeImg = new Image();
+        probeImg.onload = () => {
+          loadedPhotoImg = probeImg;
+          emitOpticalSnapshot(true);
+        };
+        probeImg.src = imageUrl;
+      } else if (eff === 'video' && !shellState.isCompact && shellState.videoUrl) {
+        const vid = document.createElement('video');
+        vid.src = shellState.videoUrl;
+        vid.autoplay = true;
+        vid.loop = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        box.appendChild(vid);
+        box.classList.add('active');
+      }
+    }
+
+    function applyGrain() {
+      const ov = document.getElementById('filmGrainOverlay');
+      const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
+      if (shellState.isCompact || shellState.filmGrain === 'off') {
+        ov.style.opacity = '0';
+      } else if (shellState.filmGrain === 'strong') {
+        ov.style.opacity = '0.09';
+      } else if (shellState.filmGrain === 'soft') {
+        ov.style.opacity = '0.03';
+      } else {
+        ov.style.opacity = t.grain > 0 ? String(Math.min(0.11, t.grain * 0.36)) : '0.04';
+      }
+    }
+
+    function applyDisplayUI() {
+      document.getElementById('mondClock').classList.toggle('hidden', !shellState.showDesktopClock);
+      document.getElementById('nightLightOverlay').classList.toggle('active', Boolean(shellState.nightLight));
+
+      document.body.classList.remove('dock-bottom', 'dock-top', 'dock-left', 'dock-right');
+      document.body.classList.add(`dock-${shellState.dockEdge || 'bottom'}`);
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('chkClock', shellState.showDesktopClock ? 'On' : 'Off');
+      setTxt('chkDockBottom', shellState.dockEdge === 'bottom' ? '●' : '');
+      setTxt('chkDockTop', shellState.dockEdge === 'top' ? '●' : '');
+      setTxt('chkDockLeft', shellState.dockEdge === 'left' ? '●' : '');
+      setTxt('chkDockRight', shellState.dockEdge === 'right' ? '●' : '');
+    }
+
+    let lastBgSig = '';
+
+    window.__junoSyncState = function (payload) {
+      const next = (payload && payload.state) || {};
+      const nextBg = (payload && payload.background) || null;
+      const themeChanged = next.theme && next.theme !== shellState.theme;
+      const wpModeChanged = next.wallpaperMode && next.wallpaperMode !== shellState.wallpaperMode;
+      const photoChanged = typeof next.photoUrl === 'string' && next.photoUrl !== shellState.photoUrl;
+      shellState = Object.assign({}, shellState, next);
+      if (nextBg) {
+        bgState = Object.assign({}, bgState, nextBg);
+      }
+
+      const bgSig = JSON.stringify({
+        mode: bgState.mode,
+        dynamicStyle: bgState.dynamicStyle,
+        fit: bgState.fit,
+        solidColor: bgState.solidColor,
+        activeImageUrl: bgState.activeImageUrl
+      });
+      const bgChanged = bgSig !== lastBgSig;
+      lastBgSig = bgSig;
+
+      const eff = effectiveDynamicMode();
+      if (eff === 'solid') {
+        lastCyclePaletteKey = '';
+        const col = bgState.solidColor || '#181b4a';
+        const isLight = hexLum(col) > 0.56;
+        window.junoApplyTheme(isLight ? 'sill' : (window.JUNO_THEMES[shellState.theme] && !window.JUNO_THEMES[shellState.theme].light ? shellState.theme : 'cool'));
+        if (wallpaperEl) wallpaperEl.style.background = col;
+      } else if (eff === 'cycle_24h') {
+        const cyc = window.junoSample24hCycle();
+        lastCycleSample = cyc;
+        apply24hWallpaperGradient(cyc, true);
+      } else {
+        lastCyclePaletteKey = '';
+        if (wallpaperEl) wallpaperEl.style.background = '';
+        window.junoApplyTheme(shellState.theme);
+      }
+
+      if (bgChanged || wpModeChanged || photoChanged || !hasSentInitialSnapshot) {
+        applyMediaWallpaper();
+      }
+      applyGrain();
+      applyDisplayUI();
+      updateClock();
+      if (themeChanged || wpModeChanged || bgChanged || fxParticles.length === 0) seedParticles();
+      if (shellState.isCompact || shellState.backgroundMotion === 'off') {
+        if (eff === 'theme' || eff === 'cycle_24h') drawStaticBackdropFrame();
+        else fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+      }
+      ensureDesktopLoop();
+
+      if (!hasSentInitialSnapshot || themeChanged || wpModeChanged || bgChanged) {
+        hasSentInitialSnapshot = true;
+        const usesImg = (eff === 'picture' || eff === 'slideshow' || eff === 'photo') && (bgState.activeImageUrl || shellState.photoUrl);
+        if (!usesImg) {
+          emitOpticalSnapshot(true);
+        }
+      }
+    };
+
+    window.__junoSetBrightness = function (pct) {
+      const v = Math.max(25, Math.min(100, Number(pct) || 100));
+      document.getElementById('brightnessOverlay').style.opacity = String(((100 - v) / 140).toFixed(3));
+    };
+
+    window.__junoToast = function (info) {
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      el.className = 'os-toast glass-strong';
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'ico-wrap';
+      iconWrap.style.color = 'var(--accent-text)';
+      iconWrap.innerHTML = window.junoSvgIcon('sparkles', 15);
+      const txt = document.createElement('div');
+      const t = document.createElement('div');
+      t.className = 'os-toast-title';
+      t.textContent = (info && info.title) || 'Juno OS';
+      txt.appendChild(t);
+      if (info && info.body) {
+        const b = document.createElement('div');
+        b.className = 'os-toast-body';
+        b.textContent = info.body;
+        txt.appendChild(b);
+      }
+      el.appendChild(iconWrap);
+      el.appendChild(txt);
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 220);
+      }, 3000);
+    };
+
+    // Context menu wiring
+    const ctxMenu = document.getElementById('contextMenu');
+    document.getElementById('desktop').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 210)}px`;
+      ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 280)}px`;
+      document.getElementById('ctxDisplaySubmenu').classList.toggle('flip-left', e.clientX > window.innerWidth - 400);
+      ctxMenu.classList.add('open');
+    });
+
+    document.getElementById('desktop').addEventListener('click', () => {
+      ctxMenu.classList.remove('open');
+      window.junoPostShell({ action: 'hidePanel' });
+      window.junoPostShell({ action: 'hideSearch' });
+      window.junoPostShell({ action: 'hideApps' });
+    });
+
+    document.getElementById('ctxDisplayTrigger').addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('ctxDisplayWrap').classList.toggle('sub-open');
+    });
+
+    document.querySelectorAll('.ctx-item[data-ctx]').forEach((item) => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctxMenu.classList.remove('open');
+        const act = item.dataset.ctx;
+        if (['terminal', 'monitor', 'files', 'lock'].includes(act)) {
+          window.junoPostShell({ action: 'launch', app: act });
+        } else if (act === 'screenshot') {
+          window.junoPostShell({ action: 'systemAction', kind: 'screenshot' });
+        } else if (act === 'nightlight') {
+          window.junoPostShell({ action: 'systemAction', kind: 'nightLight', value: !shellState.nightLight });
+        } else if (act === 'themes') {
+          window.junoPostShell({ action: 'showPanel', view: 'themes' });
+        }
+      });
+    });
+
+    document.querySelectorAll('.ctx-item[data-display]').forEach((item) => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ctxMenu.classList.remove('open');
+        const act = item.dataset.display;
+        if (act === 'toggle-clock') {
+          window.junoPostShell({ action: 'updateSettings', patch: { showDesktopClock: !shellState.showDesktopClock } });
+        } else if (act.startsWith('dock-')) {
+          window.junoPostShell({ action: 'updateSettings', patch: { dockEdge: act.slice(5) } });
+        }
+      });
+    });
+
+    // Init default airy Window Sill look immediately before host sync arrives
+    window.junoApplyTheme('sill');
+    seedParticles();
+    updateClock();
+    setInterval(updateClock, 10000);
+    // Periodic circadian update: 60s static update on Celeron Compact, 45s throttled optical snapshot on Full/VM
+    setInterval(() => {
+      if (desktopPaused || effectiveDynamicMode() !== 'cycle_24h') return;
+      const nowMs = Date.now();
+      if (shellState.isCompact || shellState.backgroundMotion === 'off') {
+        if (nowMs - lastCompactCycleTs < 60000) return;
+        lastCompactCycleTs = nowMs;
+        drawStaticBackdropFrame();
+        emitOpticalSnapshot(false);
+        return;
+      }
+      if (nowMs - lastSnapshotTs >= 45000) {
+        emitOpticalSnapshot(false);
+      }
+    }, 15000);
+    ensureDesktopLoop();
+    window.junoPostShell({ action: 'ready' });
+  </script>
+</body>
+</html>

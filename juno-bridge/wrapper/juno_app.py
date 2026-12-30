@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import time
@@ -27,7 +28,10 @@ if str(_BRIDGE_ROOT) not in sys.path:
 
 from daemon.config import (  # noqa: E402
     BridgeRuntimeConfig,
+    DEFAULT_SHELL_CONFIG_PATH,
+    expand_path,
     load_bridge_config,
+    read_shell_settings,
 )
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
@@ -47,20 +51,20 @@ class AppViewSpec:
 
 
 APP_VIEWS: dict[str, AppViewSpec] = {
-    "chat": AppViewSpec("chat", "chat", "Juno Chat", 1132, 700),
-    "word": AppViewSpec("word", "word", "Juno Word", 1294, 800),
-    "slides": AppViewSpec("slides", "slides", "Juno Slides", 1294, 800),
-    "gallery": AppViewSpec("gallery", "gallery", "Juno Gallery", 1294, 800),
-    "piano": AppViewSpec("piano", "piano", "Juno Piano Studio", 1294, 800),
-    "settings": AppViewSpec("settings", "landing", "Juno Settings", 1132, 740, open_settings=True),
-    "workspace": AppViewSpec("workspace", "workspace", "Juno Tasks & Gantt", 1294, 800),
-    "ledger": AppViewSpec("ledger", "ledger", "Juno Ledger", 1294, 800),
+    "chat": AppViewSpec("chat", "chat", "Juno Chat", 1100, 680),
+    "word": AppViewSpec("word", "word", "Juno Word", 1180, 690),
+    "slides": AppViewSpec("slides", "slides", "Juno Slides", 1180, 690),
+    "gallery": AppViewSpec("gallery", "gallery", "Juno Gallery", 1180, 690),
+    "piano": AppViewSpec("piano", "piano", "Juno Piano Studio", 1180, 690),
+    "settings": AppViewSpec("settings", "landing", "Juno Settings", 1100, 680, open_settings=True),
+    "workspace": AppViewSpec("workspace", "workspace", "Juno Tasks & Gantt", 1180, 690),
+    "ledger": AppViewSpec("ledger", "ledger", "Juno Ledger", 1180, 690),
     "storyboard": AppViewSpec(
-        "storyboard", "word", "Juno Storyboard", 1294, 800, submode="storyboard"
+        "storyboard", "word", "Juno Storyboard", 1180, 690, submode="storyboard"
     ),
-    "study": AppViewSpec("study", "study", "Juno Study", 1132, 700),
-    "translator": AppViewSpec("translator", "translator", "Juno Translator", 1132, 700),
-    "home": AppViewSpec("home", "landing", "Juno Home", 1294, 800),
+    "study": AppViewSpec("study", "study", "Juno Study", 1100, 680),
+    "translator": AppViewSpec("translator", "translator", "Juno Translator", 1100, 680),
+    "home": AppViewSpec("home", "landing", "Juno Home", 1180, 690),
 }
 
 THEME_HEADER_PALETTE: dict[str, tuple[str, str, str, bool]] = {
@@ -93,8 +97,8 @@ def build_window_css(theme_key: str) -> str:
         theme_key, THEME_HEADER_PALETTE["cool"]
     )
     hairline = "rgba(16, 32, 51, 0.16)" if is_light else "rgba(255, 255, 255, 0.14)"
-    hover = "rgba(16, 32, 51, 0.08)" if is_light else "rgba(255, 255, 255, 0.09)"
-    capsule_bg = "rgba(255, 255, 255, 0.42)" if is_light else "rgba(255, 255, 255, 0.04)"
+    hover = "rgba(16, 32, 51, 0.10)" if is_light else "rgba(255, 255, 255, 0.12)"
+    capsule_bg = "rgba(244, 248, 253, 0.78)" if is_light else "rgba(10, 14, 28, 0.64)"
     return f"""
 window, window.background {{
     background-color: {bg};
@@ -109,18 +113,12 @@ button {{
 .juno-app-frame {{
     background-color: {bg};
     border: 0.8px solid {hairline};
-    border-radius: 12px;
+    border-radius: 14px;
 }}
-.juno-app-header {{
-    background-color: {bg};
-    border-bottom: 0.8px solid {hairline};
-    padding: 4px 12px;
-    min-height: 34px;
-}}
-.juno-app-title {{
-    color: {muted};
-    font-size: 12px;
-    font-weight: 500;
+.juno-drag-strip {{
+    background-color: transparent;
+    min-width: 320px;
+    min-height: 24px;
 }}
 .juno-win-controls {{
     background-color: {capsule_bg};
@@ -134,9 +132,9 @@ button {{
     border-radius: 999px;
     color: {muted};
     font-size: 11px;
-    min-width: 24px;
+    min-width: 22px;
     min-height: 20px;
-    padding: 1px 6px;
+    padding: 1px 5px;
 }}
 .juno-win-btn:hover {{
     background-color: {hover};
@@ -216,22 +214,75 @@ def copy_to_wayland_clipboard(text: str) -> bool:
         return False
 
 
+def _send_shell_ipc(cmd_line: str) -> bool:
+    """Send a single-line window command to `$XDG_RUNTIME_DIR/juno-shell.sock`."""
+    if not hasattr(socket, "AF_UNIX"):
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if not runtime or not Path(runtime).is_absolute():
+        return False
+    sock_file = Path(runtime) / "juno-shell.sock"
+    if not sock_file.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.6)
+            s.connect(str(sock_file))
+            s.sendall((cmd_line.strip() + "\n").encode("utf-8"))
+        return True
+    except OSError:
+        return False
+
+
+def _source_hardware_profile_env() -> None:
+    """Populate `JUNO_HARDWARE_PROFILE` from runtime or `/etc/juno/hardware-profile.env` if unset."""
+    uid = os.getuid() if hasattr(os, "getuid") else 1000
+    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip() or f"/run/user/{uid}"
+    for cand in (Path(rt) / "juno" / "hardware-profile.env", Path("/etc/juno/hardware-profile.env")):
+        if cand.is_file():
+            try:
+                for line in cand.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    s = line.strip()
+                    if not s or s.startswith("#") or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    if k:
+                        os.environ.setdefault(k, v)
+            except OSError:
+                pass
+            break
+
+
 def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) -> int:
-    # VirtualBox VMSVGA safe rendering defaults (full hardware accel preserved on bare metal)
-    if cfg.is_virtualbox:
+    # Profile-aware GTK4 + WebKitGTK 6.0 Wayland renderer defaults (ngl replaces removed old gl)
+    _source_hardware_profile_env()
+    os.environ.setdefault("GTK_A11Y", "none")
+    is_vbox = cfg.is_virtualbox or os.environ.get("JUNO_HARDWARE_PROFILE", "").strip().lower() == "virtualbox"
+    if os.environ.get("GSK_RENDERER", "").strip().lower() == "gl":
+        os.environ["GSK_RENDERER"] = "ngl"
+    if is_vbox:
+        os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+        os.environ.setdefault("GSK_RENDERER", "ngl")
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-        os.environ.setdefault("GSK_RENDERER", "cairo")
+        os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+    else:
+        os.environ.setdefault("GSK_RENDERER", "ngl")
+        if cfg.is_compact:
+            os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
 
     import gi  # type: ignore[import-not-found]
 
     gi.require_version("Gtk", "4.0")
     gi.require_version("WebKit", "6.0")
-    from gi.repository import Gdk, Gio, Gtk, WebKit  # type: ignore[import-not-found]
+    from gi.repository import Gdk, Gio, GLib, Gtk, WebKit  # type: ignore[import-not-found]
 
     app = Gtk.Application(
         application_id="org.junoos.app",
         flags=Gio.ApplicationFlags.NON_UNIQUE,
     )
+    closed_flag = {"v": False}
 
     def on_activate(gtk_app: Any) -> None:
         provider = Gtk.CssProvider()
@@ -247,57 +298,13 @@ def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) 
         win.set_default_size(spec.width, spec.height)
         win.set_decorated(False)
 
-        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        frame.add_css_class("juno-app-frame")
+        title_state = {"current": spec.title}
 
-        # Native Wayland draggable smoked Liquid Glass titlebar
-        handle = Gtk.WindowHandle()
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        header.add_css_class("juno-app-header")
-
-        if CLAM_PEARL_SVG_PATH.is_file():
-            logo = Gtk.Image.new_from_file(str(CLAM_PEARL_SVG_PATH))
-            logo.set_pixel_size(18)
-            header.append(logo)
-
-        title_lbl = Gtk.Label(label=spec.title)
-        title_lbl.add_css_class("juno-app-title")
-        header.append(title_lbl)
-
-        spacer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        spacer.set_hexpand(True)
-        header.append(spacer)
-
-        # Monochrome flat Liquid Glass controls (-, [], x) — zero macOS 3-color traffic lights
-        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        controls.add_css_class("juno-win-controls")
-
-        btn_min = Gtk.Button(label="-")
-        btn_min.add_css_class("juno-win-btn")
-        btn_min.connect("clicked", lambda _b: win.minimize())
-        controls.append(btn_min)
-
-        btn_max = Gtk.Button(label="[]")
-        btn_max.add_css_class("juno-win-btn")
-
-        def toggle_max(_btn: Any = None) -> bool:
-            if win.is_maximized():
-                win.unmaximize()
-                return False
-            win.maximize()
-            return True
-
-        btn_max.connect("clicked", toggle_max)
-        controls.append(btn_max)
-
-        btn_close = Gtk.Button(label="x")
-        btn_close.add_css_class("juno-win-btn")
-        btn_close.connect("clicked", lambda _b: win.close())
-        controls.append(btn_close)
-
-        header.append(controls)
-        handle.set_child(header)
-        frame.append(handle)
+        # Clean frameless overlay: Juno v2 owns its full edge-to-edge header (zero double titlebar!).
+        # Only a minimal top-center Wayland drag strip + compact top-right monochrome (-, [], x) capsule float above.
+        overlay = Gtk.Overlay()
+        overlay.add_css_class("juno-app-frame")
+        overlay.set_overflow(Gtk.Overflow.HIDDEN)
 
         # WebKitGTK 6.0 Content Manager & preload shim
         content_manager = WebKit.UserContentManager()
@@ -318,6 +325,46 @@ def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) 
         settings = webview.get_settings()
         settings.set_enable_webgl(cfg.engines_3d_enabled)
         settings.set_enable_developer_extras(False)
+
+        my_pid_target = f"pid:{os.getpid()}"
+        max_state = {"v": False}
+
+        def minimize_to_tab(_btn: Any = None) -> None:
+            if not _send_shell_ipc(f"minimize-window {my_pid_target}"):
+                win.minimize()
+
+        def toggle_max(_btn: Any = None) -> bool:
+            if win.is_fullscreen():
+                win.unfullscreen()
+                return False
+            if _send_shell_ipc(f"toggle-maximize {my_pid_target}"):
+                max_state["v"] = not max_state["v"]
+                return max_state["v"]
+            if win.is_maximized():
+                win.unmaximize()
+                max_state["v"] = False
+                return False
+            win.maximize()
+            max_state["v"] = True
+            return True
+
+        def toggle_fullscreen() -> None:
+            if win.is_fullscreen():
+                win.unfullscreen()
+            else:
+                win.fullscreen()
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+
+        def _on_key_pressed(_ctrl: Any, keyval: int, _keycode: int, _state: Any) -> bool:
+            if keyval == getattr(Gdk, "KEY_F11", 0xFFC8):
+                toggle_fullscreen()
+                return True
+            return False
+
+        key_ctrl.connect("key-pressed", _on_key_pressed)
+        win.add_controller(key_ctrl)
 
         def eval_js(code: str) -> None:
             webview.evaluate_javascript(code, -1, None, None, None, None, None)
@@ -343,22 +390,22 @@ def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) 
                     {
                         "mode": "desktop",
                         "frameless": True,
-                        "maximized": bool(win.is_maximized()),
+                        "maximized": bool(max_state["v"] or win.is_maximized()),
                         "tray_active": False,
                         "close_to_tray": False,
-                        "title": title_lbl.get_text(),
+                        "title": title_state["current"],
                     },
                 )
             elif method == "minimize":
-                win.minimize()
+                minimize_to_tab()
                 resolve_js(req_id, {"ok": True})
             elif method == "toggle_maximize":
                 maximized = toggle_max()
                 resolve_js(req_id, {"ok": True, "maximized": maximized})
             elif method == "set_title":
                 new_title = str(args[0]) if args else spec.title
+                title_state["current"] = new_title
                 win.set_title(new_title)
-                title_lbl.set_text(new_title)
                 resolve_js(req_id, {"ok": True})
             elif method in ("close", "quit_app", "hide_to_tray"):
                 # Close ONLY this app window; keep shared loopback FastAPI daemon alive
@@ -399,12 +446,82 @@ def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) 
 
             win.connect("notify::visible", on_visible_changed)
 
-        frame.append(webview)
-        win.set_child(frame)
+        overlay.set_child(webview)
+
+        # Unobtrusive top-center Wayland drag handle (no visual header strip; double-click toggles maximize)
+        drag_handle = Gtk.WindowHandle()
+        drag_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        drag_strip.add_css_class("juno-drag-strip")
+        dbl_click = Gtk.GestureClick()
+        dbl_click.set_button(1)
+        dbl_click.connect(
+            "pressed",
+            lambda _g, n_press, _x, _y: toggle_max() if n_press == 2 else None,
+        )
+        drag_strip.add_controller(dbl_click)
+        drag_handle.set_child(drag_strip)
+        drag_handle.set_halign(Gtk.Align.CENTER)
+        drag_handle.set_valign(Gtk.Align.START)
+        overlay.add_overlay(drag_handle)
+
+        # Compact floating top-right monochrome flat glass controls (−, □, ×)
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        controls.add_css_class("juno-win-controls")
+        controls.set_halign(Gtk.Align.END)
+        controls.set_valign(Gtk.Align.START)
+        controls.set_margin_top(7)
+        controls.set_margin_end(10)
+
+        btn_min = Gtk.Button(label="\u2212")
+        btn_min.add_css_class("juno-win-btn")
+        btn_min.set_tooltip_text("Minimize")
+        btn_min.connect("clicked", minimize_to_tab)
+        controls.append(btn_min)
+
+        btn_max = Gtk.Button(label="\u25a1")
+        btn_max.add_css_class("juno-win-btn")
+        btn_max.set_tooltip_text("Maximize / Restore (F11 Fullscreen)")
+        btn_max.connect("clicked", toggle_max)
+        controls.append(btn_max)
+
+        btn_close = Gtk.Button(label="\u00d7")
+        btn_close.add_css_class("juno-win-btn")
+        btn_close.set_tooltip_text("Close")
+        btn_close.connect("clicked", lambda _b: win.close())
+        controls.append(btn_close)
+
+        overlay.add_overlay(controls)
+
+        win.set_child(overlay)
         webview.load_uri(f"{url.rstrip('/')}/")
         win.present()
 
+        # Live theme watcher (~1.5s mtime poll on ~/.config/juno/shell.toml)
+        shell_p = expand_path(DEFAULT_SHELL_CONFIG_PATH)
+        last_theme_state = {
+            "mtime": shell_p.stat().st_mtime if shell_p.is_file() else 0.0,
+            "theme": cfg.active_theme,
+        }
+
+        def _watch_shell_theme() -> bool:
+            if closed_flag["v"]:
+                return False
+            cur_m = shell_p.stat().st_mtime if shell_p.is_file() else 0.0
+            if cur_m != last_theme_state["mtime"]:
+                last_theme_state["mtime"] = cur_m
+                fresh_theme, _ = read_shell_settings(shell_p)
+                if fresh_theme != last_theme_state["theme"]:
+                    last_theme_state["theme"] = fresh_theme
+                    provider.load_from_string(build_window_css(fresh_theme))
+            return True
+
+        GLib.timeout_add(1500, _watch_shell_theme)
+
+    def on_shutdown(_gtk_app: Any) -> None:
+        closed_flag["v"] = True
+
     app.connect("activate", on_activate)
+    app.connect("shutdown", on_shutdown)
     return int(app.run([]))
 
 

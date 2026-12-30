@@ -82,6 +82,8 @@
     style.textContent = `
       /* Native GTK4 header owns frameless monochrome controls (-, [], x); hide duplicate web window buttons */
       .win-controls, .win-ctrl-group { display: none !important; }
+      /* Keep Juno v2 titlebar actions (mic, music, settings) cleanly left of the GTK4 window capsule */
+      header.pc-titlebar { padding-right: 104px !important; }
       html, body { overscroll-behavior: none; }
     `;
     (document.head || document.documentElement).appendChild(style);

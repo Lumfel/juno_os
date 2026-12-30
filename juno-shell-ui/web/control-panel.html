@@ -1,0 +1,3309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno Control Panel</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    html, body {
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
+    }
+
+    body {
+      padding: 18px 22px 26px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Outer rounded frosted .panel-shell frame — ALWAYS intact across main, Focus, Settings & 10-theme switcher.
+     * Crisp 0.8px hairline border only (zero inset white rim glow, unclipped drop shadow inside transparent padding). */
+    #controlPanel {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 24px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--panel-hairline);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      opacity: 0;
+      transform: translateX(22px) translateY(8px);
+      transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.orient-top_center #controlPanel {
+      transform: translateY(-16px);
+    }
+
+    body.orient-central #controlPanel {
+      transform: translateY(16px) scale(0.975);
+    }
+
+    #controlPanel.is-open {
+      opacity: 1;
+      transform: translateX(0) translateY(0) scale(1);
+    }
+
+    #controlPanel.is-closing {
+      opacity: 0;
+      transition:
+        transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 170ms ease-out;
+    }
+
+    @keyframes cpViewIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .cp-top-bar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .cp-eyebrow-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cp-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding-left: 4px;
+    }
+
+    .cp-timer-chip,
+    .cp-alarm-chip {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 0.8px solid var(--accent);
+      color: var(--accent-text);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .cp-alarm-chip {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-strong);
+      color: var(--text);
+      font-family: inherit;
+      font-weight: 500;
+    }
+    body.theme-sill .cp-alarm-chip {
+      background: rgba(255, 255, 255, 0.72);
+    }
+    .cp-timer-chip.active,
+    .cp-alarm-chip.active { display: inline-flex; }
+
+    .cp-head-icons {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Actionable Alarm / Timer Ringing Banner */
+    #alertBanner {
+      position: relative;
+      z-index: 2;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+      border: 0.8px solid var(--accent);
+      flex-shrink: 0;
+    }
+    #alertBanner.active { display: flex; }
+    .alert-meta { min-width: 0; }
+    .alert-title { font-size: 11.5px; font-weight: 600; color: var(--text); }
+    .alert-sub { font-size: 10px; color: var(--muted); margin-top: 1px; }
+    .alert-btns { display: inline-flex; gap: 5px; flex-shrink: 0; }
+
+    .cp-view { position: relative; z-index: 2; display: none; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+    .cp-view.active {
+      display: flex;
+      animation: cpViewIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    .pane-swap {
+      animation: cpViewIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    /* Authentic Golden Ratio Fibonacci Slab (1.618fr Top Hero : 1fr Bottom Row) */
+    .juno-cp-slab {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: 1.618fr 1fr;
+      gap: 9px;
+    }
+    body.edition-celeron .juno-cp-slab { display: none; }
+
+    .g-tile {
+      position: relative;
+      border-radius: 18px;
+      background: var(--glass-tile-bg);
+      border: 0.8px solid var(--border);
+      box-shadow: none;
+      overflow: hidden;
+      transition: border-color 160ms ease-out;
+    }
+    .g-tile:hover { border-color: var(--border-strong); }
+
+    /* Hero Tile: strict border-radius + overflow + isolation + z-index layering (waves=1 < birds=2 < UI=3) */
+    #cpHeroTile {
+      border-radius: 20px;
+      overflow: hidden;
+      isolation: isolate;
+      background: linear-gradient(175deg, var(--bg-c) 0%, var(--bg-b) 56%, var(--bg-a) 100%);
+    }
+    body.theme-sill #cpHeroTile {
+      background:
+        radial-gradient(64% 56% at 72% 24%, rgba(232, 207, 160, 0.24) 0%, rgba(248, 251, 255, 0) 68%),
+        radial-gradient(60% 54% at 24% 22%, rgba(255, 255, 255, 0.72) 0%, transparent 70%),
+        linear-gradient(180deg, #f6faff 0%, #ebf2fa 58%, #d9e5f2 100%);
+    }
+
+    /* Seamless 200%-wide 2-period horizontal tiling SVG waves (ZERO right-edge seam, ZERO JS rAF!) */
+    .hero-waves-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .hero-wave-track {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 200%;
+      height: 62%;
+      display: block;
+    }
+
+    @keyframes junoWaveScroll {
+      from { transform: translateX(0%); }
+      to   { transform: translateX(-50%); }
+    }
+
+    .hero-wave-track.w1 { height: 64%; animation: junoWaveScroll 22s linear infinite; }
+    .hero-wave-track.w2 { height: 50%; animation: junoWaveScroll 16s linear infinite reverse; }
+    .hero-wave-track.w3 { height: 36%; animation: junoWaveScroll 12s linear infinite; }
+
+    body.edition-celeron .hero-wave-track,
+    body.waves-paused .hero-wave-track,
+    #controlPanel:not(.is-open) .hero-wave-track {
+      animation-play-state: paused;
+    }
+
+    /* Minimalist drifting Window Sill bird silhouettes (z-index: 2; prototype 52%/60%/68% positions) */
+    .hero-birds {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+    }
+    @keyframes birdFloat {
+      0%, 100% { transform: translate(0px, 0px); }
+      50%      { transform: translate(4px, -2.5px); }
+    }
+    .hero-birds svg {
+      position: absolute;
+      top: 20%;
+      left: 48%;
+      width: 118px;
+      height: 48px;
+      color: var(--term-prompt);
+      opacity: 0.38;
+      animation: birdFloat 5.8s ease-in-out infinite;
+    }
+    body.theme-sill .hero-birds svg {
+      color: var(--accent-text);
+      opacity: 0.32;
+    }
+    body.edition-celeron .hero-birds svg,
+    #controlPanel:not(.is-open) .hero-birds svg {
+      animation-play-state: paused;
+    }
+
+    /* Hero Foreground UI (z-index: 3) */
+    .g-hero-stage {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      height: 100%;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .g-hero-pane {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      width: 100%;
+      height: 100%;
+    }
+    .g-hero-pane.hidden { display: none; }
+
+    .g-hero-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .g-wordmark {
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: 0.24em;
+      line-height: 1.1;
+      color: var(--text);
+    }
+
+    .g-themesub {
+      font-size: 9.5px;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .g-conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 7px;
+      border-radius: 999px;
+      background: rgba(10, 14, 30, 0.42);
+      border: 0.8px solid var(--border);
+    }
+    body.theme-sill .g-conn-pill {
+      background: rgba(16, 32, 51, 0.14);
+      border-color: rgba(16, 32, 51, 0.14);
+    }
+
+    .g-conn-btn {
+      width: 26px;
+      height: 24px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 140ms ease-out, color 140ms ease-out;
+    }
+    .g-conn-btn:hover { color: var(--text); background-color: var(--pane-hover); }
+    .g-conn-btn.on { color: var(--accent-text); background-color: var(--accent-soft); }
+    .g-conn-btn svg.juno-ico { width: 13px; height: 13px; }
+
+    .g-weather-pill {
+      align-self: flex-end;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 13px;
+      border-radius: 14px;
+      background: rgba(10, 14, 30, 0.56);
+      border: 0.8px solid var(--border-strong);
+    }
+    body.theme-sill .g-weather-pill {
+      background: rgba(124, 144, 168, 0.34);
+      border-color: rgba(16, 32, 51, 0.16);
+    }
+
+    .g-weather-temp { font-size: 19px; font-weight: 500; line-height: 1.05; color: var(--text); }
+    .g-weather-cond { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--accent-text); margin-top: 2px; }
+    .g-weather-hilo { font-size: 9.5px; color: var(--muted); letter-spacing: 0.04em; margin-top: 1px; }
+
+    /* Hero Monthly Calendar Flip */
+    .g-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .g-cal-title { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; }
+    .g-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; font-size: 10.5px; text-align: center; }
+    .g-cal-dow { font-size: 9px; color: var(--muted); padding-bottom: 2px; }
+    .g-cal-day { padding: 4px 0; border-radius: 7px; color: var(--text); }
+    .g-cal-day.muted { opacity: 0.3; }
+    .g-cal-day.today { background: var(--accent); color: var(--brand-ink); font-weight: 600; }
+    #cpHeroCalView:not(.hidden) { animation: cpViewIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+    .tile-wave-bg {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 44%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Bottom Row Split: 1.618fr Left Hub | 1fr Right Date & Battery */
+    .g-phi-bottom {
+      display: grid;
+      grid-template-columns: 1.618fr 1fr;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .g-hub-tile {
+      padding: 8px 10px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .g-hub-tabs {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.24);
+      border: 0.8px solid var(--border);
+      --tab-idx: 0;
+    }
+    body.theme-sill .g-hub-tabs { background: rgba(16, 32, 51, 0.15); }
+
+    .g-hub-indicator {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc((100% - 6px) / 4);
+      border-radius: 999px;
+      background: var(--accent);
+      transform: translateX(calc(var(--tab-idx) * 100%));
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .g-hub-tab {
+      position: relative;
+      z-index: 1;
+      border: none;
+      border-radius: 999px;
+      padding: 4px 3px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 9.8px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 180ms ease-out;
+    }
+    .g-hub-tab.active { color: var(--brand-ink); }
+
+    .g-hub-body {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-bottom: 2px;
+      overflow-y: auto;
+    }
+
+    .g-mini-slider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 0.8px solid var(--border);
+    }
+    body.theme-sill .g-mini-slider { background: rgba(255, 255, 255, 0.72); }
+    .g-mini-slider svg.juno-ico { width: 13px; height: 13px; color: var(--muted); }
+
+    .g-ctrl-mini-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .g-mini-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 0.8px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 160ms ease-out, border-color 160ms ease-out;
+    }
+    body.theme-sill .g-mini-btn { background: rgba(255, 255, 255, 0.70); }
+    .g-mini-btn:hover { background-color: var(--pane-hover); }
+    .g-mini-btn.active { background-color: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+    .g-mini-btn svg.juno-ico { width: 13px; height: 13px; }
+    .g-mini-btn.span-2 { grid-column: 1 / -1; justify-content: space-between; }
+    .g-mini-btn-left { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .g-mini-btn-state { font-size: 9.8px; color: var(--muted); font-weight: 500; }
+    .g-mini-btn.active .g-mini-btn-state { color: var(--accent-text); font-weight: 600; }
+
+    .g-task-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 9px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 0.8px solid var(--border);
+      font-size: 11px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    body.theme-sill .g-task-item { background: rgba(255, 255, 255, 0.70); }
+    .g-task-item.done { opacity: 0.55; text-decoration: line-through; }
+    .g-task-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1.25px solid var(--accent-text);
+      flex-shrink: 0;
+    }
+    .g-task-item.done .g-task-dot { background: var(--accent); border-color: var(--accent); }
+
+    /* Timer & Alarm Controls inside Clock Hub */
+    .clock-sub-bar {
+      display: flex;
+      gap: 5px;
+    }
+    .clock-sub-btn {
+      flex: 1;
+      padding: 4px 6px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .clock-sub-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    .clock-live-line {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 3px 8px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      font-size: 10px;
+      color: var(--accent-text);
+      flex-shrink: 0;
+    }
+    body.theme-sill .clock-live-line { background: rgba(255, 255, 255, 0.68); }
+    .clock-live-line.active { display: flex; }
+
+    .timer-readout {
+      text-align: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: 0.06em;
+      padding: 1px 0;
+    }
+
+    .timer-hms {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .timer-hms input {
+      width: 100%;
+      padding: 3px 5px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      text-align: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      outline: none;
+    }
+    .timer-hms input:disabled { opacity: 0.52; cursor: not-allowed; }
+    .pill-btn:disabled { opacity: 0.44; cursor: not-allowed; }
+    body.theme-sill .timer-hms input { background: rgba(255, 255, 255, 0.84); }
+
+    .timer-presets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .timer-presets .pill-btn,
+    .timer-row .pill-btn {
+      padding: 3.5px 7px;
+      font-size: 10.5px;
+      justify-content: center;
+      text-align: center;
+    }
+    .timer-row {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .alarm-form {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    body.theme-sill .alarm-form { background: rgba(255, 255, 255, 0.56); }
+    .alarm-inputs { display: flex; gap: 5px; }
+    .alarm-inputs input[type="time"],
+    .alarm-inputs input[type="text"] {
+      padding: 4px 7px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: rgba(0, 0, 0, 0.12);
+      color: var(--text);
+      font-size: 11px;
+      outline: none;
+    }
+    .alarm-inputs input[type="text"] { flex: 1; min-width: 0; }
+    body.theme-sill .alarm-inputs input { background: rgba(255, 255, 255, 0.90); }
+
+    .day-pills { display: flex; gap: 3px; justify-content: space-between; }
+    .day-pill {
+      flex: 1;
+      padding: 2px 0;
+      border-radius: 6px;
+      border: 0.8px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 9.5px;
+      cursor: pointer;
+    }
+    .day-pill.on { background: var(--accent); border-color: var(--accent); color: var(--brand-ink); }
+
+    .alarm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      font-size: 11px;
+    }
+    body.theme-sill .alarm-row { background: rgba(255, 255, 255, 0.68); }
+    .alarm-row.off { opacity: 0.55; }
+    .alarm-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; flex: 1; }
+    .alarm-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .alarm-time { font-family: "JetBrains Mono", monospace; font-weight: 600; flex-shrink: 0; }
+    .alarm-lbl { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .alarm-meta { font-size: 9.5px; color: var(--accent-text); opacity: 0.88; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .alarm-acts { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+    /* Right Subdivided Column (Date Pills + Battery Readout Ring) */
+    .g-phi-right {
+      display: grid;
+      grid-template-rows: 1fr 1.618fr;
+      gap: 9px;
+      min-height: 0;
+    }
+
+    .g-phi-subtop {
+      display: grid;
+      grid-template-columns: 1fr 1.55fr;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .g-date-stack {
+      display: grid;
+      grid-template-rows: 1.25fr 1fr;
+      gap: 5px;
+    }
+
+    .g-mini-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 4px;
+    }
+
+    .g-date-num { font-size: 15px; font-weight: 600; line-height: 1; }
+    .g-date-wk  { font-size: 9.5px; font-weight: 600; letter-spacing: 0.09em; color: var(--muted); }
+    .g-date-mon { font-size: 13px; font-weight: 600; letter-spacing: 0.12em; }
+    .g-date-yr  { font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+
+    .g-power-tile { cursor: pointer; }
+    .g-power-ring {
+      position: relative;
+      z-index: 2;
+      width: 82px;
+      height: 82px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .g-power-ring > svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+    .g-power-center {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    .g-power-val {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: -0.01em;
+    }
+    .g-power-bolt {
+      display: none;
+      align-items: center;
+      color: var(--accent-text);
+    }
+    .g-power-bolt.charging { display: inline-flex; }
+
+    /* Celeron Compact Single-Tier View */
+    #cpCeleronView { display: none; flex-direction: column; gap: 8px; flex: 1; }
+    body.edition-celeron #cpCeleronView { display: flex; }
+    .cel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .cel-tile {
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      color: var(--text);
+      text-align: left;
+      font-size: 12px;
+    }
+    .cel-tile.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+
+    /* Focus Sub-Panel */
+    .sub-head { display: flex; align-items: center; gap: 9px; flex-shrink: 0; }
+    .back-btn {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      color: var(--text);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .sub-title { font-size: 14px; font-weight: 600; }
+    .focus-opt {
+      display: flex; align-items: center; gap: 11px;
+      padding: 10px 12px; border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      color: var(--text); cursor: pointer; font-size: 13px; text-align: left;
+    }
+    .focus-opt.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+
+    /* Inline Settings View (General | Panel | Themes | Boot | Studios) — Architectural 0.8px Hairline Lists */
+    .set-tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      padding: 2.5px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.16);
+      border: 0.8px solid var(--border);
+      flex-shrink: 0;
+    }
+    body.theme-sill .set-tabs { background: rgba(16, 32, 51, 0.085); }
+    .set-tab {
+      border: none;
+      border-radius: 7px;
+      padding: 5px 4px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease-out, color 150ms ease-out;
+    }
+    .set-tab:hover { color: var(--text); }
+    .set-tab.active { background: var(--accent); color: var(--brand-ink); }
+
+    .set-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      padding-right: 2px;
+    }
+
+    .set-section {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .set-sec-head {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+    .set-group {
+      border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      overflow: visible;
+    }
+
+    .set-row-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8.5px 12px;
+      min-height: 38px;
+    }
+    .set-row-item + .set-row-item {
+      border-top: 0.8px solid var(--border);
+    }
+    .set-row-item.stack {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 7px;
+    }
+    .set-row-text {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5px;
+    }
+    .set-row-title {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .set-row-sub {
+      font-size: 10px;
+      color: var(--muted);
+      line-height: 1.25;
+    }
+    .set-readout {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent-text);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Compact Flat Hairline Toggle Switch */
+    .juno-switch {
+      position: relative;
+      width: 34px;
+      height: 19px;
+      border-radius: 999px;
+      border: 0.8px solid var(--border-strong);
+      background: rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 150ms ease-out, border-color 150ms ease-out;
+    }
+    body.theme-sill .juno-switch { background: rgba(16, 32, 51, 0.14); }
+    .juno-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--text);
+      opacity: 0.72;
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease-out, opacity 150ms ease-out;
+    }
+    .juno-switch.on {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .juno-switch.on::after {
+      transform: translateX(15px);
+      background: var(--brand-ink);
+      opacity: 1;
+    }
+    .juno-switch:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Recessed Flat Segmented Bar (border-radius: 8px, flat active highlight) */
+    .juno-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: rgba(0, 0, 0, 0.18);
+      flex-shrink: 0;
+    }
+    body.theme-sill .juno-seg { background: rgba(16, 32, 51, 0.08); }
+    .juno-seg.full {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      width: 100%;
+    }
+    .juno-seg-opt {
+      border: none;
+      border-radius: 6px;
+      padding: 3.5px 7.5px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: center;
+      transition: background-color 140ms ease-out, color 140ms ease-out;
+    }
+    .juno-seg-opt:hover { color: var(--text); }
+    .juno-seg-opt.active {
+      background: var(--accent);
+      color: var(--brand-ink);
+    }
+
+    /* Horizontal Minimal Power / Boot Action Bar (1.25px thin-line icons, flat hover tint, zero pill borders) */
+    .set-action-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-top: 0.8px solid var(--border);
+      border-radius: 0 0 13px 13px;
+      overflow: hidden;
+    }
+    .set-action-bar.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .set-action-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 9px 4px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 140ms ease-out, color 140ms ease-out;
+    }
+    .set-action-bar.cols-2 .set-action-btn {
+      flex-direction: row;
+      gap: 6px;
+      padding: 9px 10px;
+    }
+    .set-action-btn + .set-action-btn {
+      border-left: 0.8px solid var(--border);
+    }
+    .set-action-btn:hover { background: var(--pane-hover); }
+    .set-action-btn.arming {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+    .set-action-btn svg.juno-ico {
+      width: 14px;
+      height: 14px;
+      color: var(--muted);
+    }
+    .set-action-btn:hover svg.juno-ico,
+    .set-action-btn.arming svg.juno-ico {
+      color: var(--text);
+    }
+
+    /* Flat inline action link & input row */
+    .set-flat-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--accent-text);
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 140ms ease-out;
+    }
+    .set-flat-btn:hover { background: var(--pane-hover); }
+    .set-flat-btn svg.juno-ico { width: 13px; height: 13px; }
+
+    .set-inline-form {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .set-input {
+      flex: 1;
+      min-width: 0;
+      padding: 5.5px 9px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border);
+      background: rgba(0, 0, 0, 0.14);
+      color: var(--text);
+      font-size: 11px;
+      outline: none;
+    }
+    body.theme-sill .set-input { background: rgba(255, 255, 255, 0.86); }
+    .set-input:focus { border-color: var(--border-strong); }
+
+    .opt-slider-row { display: flex; align-items: center; gap: 8px; font-size: 11px; width: 100%; }
+    .opt-slider-lbl { width: 78px; color: var(--muted); font-size: 10.5px; flex-shrink: 0; }
+    .opt-slider-val { width: 32px; text-align: right; font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--text); flex-shrink: 0; }
+
+    /* Unified Hairline 2-Column List Grid for Themes & Studios (Zero floating nested pill cards) */
+    .set-hairline-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-radius: 13px;
+      overflow: hidden;
+    }
+    .set-grid-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 11px;
+      border: none;
+      border-bottom: 0.8px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 140ms ease-out, color 140ms ease-out;
+    }
+    .set-grid-cell:nth-child(odd) {
+      border-right: 0.8px solid var(--border);
+    }
+    .set-grid-cell:nth-last-child(-n+2) {
+      border-bottom: none;
+    }
+    .set-grid-cell:hover { background: var(--pane-hover); }
+    .set-grid-cell.active {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+    .set-grid-cell svg.juno-ico { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+    .set-grid-cell:hover svg.juno-ico { color: var(--text); }
+    .set-grid-dot {
+      margin-left: auto;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .swatch { width: 13px; height: 13px; border-radius: 50%; border: 0.8px solid rgba(255, 255, 255, 0.45); flex-shrink: 0; }
+    .set-sub { font-size: 10.5px; color: var(--muted); }
+
+    /* Background Personalization Mini-Preview, Recent Strip & Solid Swatches */
+    .bg-preview-wrap {
+      padding: 2px 2px 4px;
+    }
+    .bg-preview-frame {
+      position: relative;
+      width: 100%;
+      max-width: 244px;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-strong);
+      overflow: hidden;
+      background-color: var(--bg-a);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+    }
+    .bg-preview-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .bg-preview-win {
+      position: absolute;
+      top: 12%;
+      right: 11%;
+      width: 44%;
+      height: 60%;
+      border-radius: 7px;
+      border: 0.8px solid var(--border-strong);
+      background: var(--glass-strong-bg);
+      padding: 7px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+    }
+    .bg-preview-line {
+      height: 2px;
+      border-radius: 2px;
+      background: var(--text);
+      opacity: 0.34;
+    }
+    .bg-preview-line.short { width: 64%; opacity: 0.22; }
+    .bg-preview-accent {
+      margin-top: auto;
+      align-self: flex-end;
+      width: 24%;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--accent);
+    }
+    .bg-preview-dock {
+      position: absolute;
+      left: 50%;
+      bottom: 6px;
+      transform: translateX(-50%);
+      width: 46%;
+      height: 7px;
+      border-radius: 999px;
+      border: 0.8px solid var(--border-strong);
+      background: var(--glass-strong-bg);
+    }
+
+    .bg-recent-strip {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      width: 100%;
+    }
+    .bg-thumb-btn {
+      position: relative;
+      aspect-ratio: 16 / 11;
+      border-radius: 7px;
+      border: 0.8px solid var(--border);
+      background-color: rgba(0, 0, 0, 0.16);
+      background-size: cover;
+      background-position: center;
+      cursor: pointer;
+      padding: 0;
+      overflow: hidden;
+      transition: border-color 140ms ease-out, opacity 140ms ease-out;
+    }
+    .bg-thumb-btn:hover { border-color: var(--border-strong); }
+    .bg-thumb-btn.active {
+      border: 1.5px solid var(--accent);
+    }
+
+    .bg-swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      width: 100%;
+    }
+    .bg-swatch-cell {
+      height: 26px;
+      border-radius: 7px;
+      border: 0.8px solid var(--border-strong);
+      cursor: pointer;
+      position: relative;
+      padding: 0;
+      transition: border-color 140ms ease-out;
+    }
+    .bg-swatch-cell.active {
+      border: 1.5px solid var(--accent);
+      box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.72);
+    }
+    .bg-color-pick {
+      width: 28px;
+      height: 26px;
+      padding: 0;
+      border-radius: 7px;
+      border: 0.8px solid var(--border-strong);
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .set-outline-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4.5px 10px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 140ms ease-out, border-color 140ms ease-out;
+    }
+    body.theme-sill .set-outline-btn { background: rgba(255, 255, 255, 0.74); }
+    .set-outline-btn:hover { background: var(--pane-hover); }
+    .set-outline-btn svg.juno-ico { width: 12px; height: 12px; }
+    .upd-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    /* Boot Dev Notes Takeover View */
+    .note-card {
+      padding: 11px 12px;
+      border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      text-align: left;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .note-card:hover { border-color: var(--accent); }
+    .note-title { font-size: 12.5px; font-weight: 600; }
+    .note-body { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  </style>
+</head>
+<body class="theme-sill orient-original">
+  <aside id="controlPanel" class="panel-shell" role="dialog" aria-label="Juno Control Panel">
+    <canvas class="refract-bg refract-hidden" id="cpOpticsCanvas" aria-hidden="true"></canvas>
+    <div class="cp-top-bar">
+      <div class="cp-eyebrow-wrap">
+        <span class="cp-eyebrow">CONTROL PANEL</span>
+        <span id="cpTimerChip" class="cp-timer-chip" title="Active Timer Countdown">00:00</span>
+        <span id="cpAlarmChip" class="cp-alarm-chip" title="Next Armed Alarm"></span>
+      </div>
+      <div class="cp-head-icons">
+        <button type="button" class="icon-btn" id="btnCpSettings" title="Settings"><i data-icon="settings"></i></button>
+        <button type="button" class="icon-btn" id="btnCpShot" title="Screenshot"><i data-icon="crop"></i></button>
+        <button type="button" class="icon-btn" id="btnCpLock" title="Lock Screen"><i data-icon="lock"></i></button>
+        <button type="button" class="icon-btn" id="btnCpBoot" title="Replay 6.90s Boot"><i data-icon="power"></i></button>
+      </div>
+    </div>
+
+    <!-- Actionable Alarm / Timer Ringing Banner -->
+    <div id="alertBanner" role="alert">
+      <div class="alert-meta">
+        <div id="alertTitle" class="alert-title">Alarm</div>
+        <div id="alertSub" class="alert-sub">Time reached</div>
+      </div>
+      <div class="alert-btns">
+        <button type="button" class="pill-btn" id="btnAlertSnooze">Snooze 5m</button>
+        <button type="button" class="pill-btn primary" id="btnAlertDismiss">Dismiss</button>
+      </div>
+    </div>
+
+    <!-- VIEW 1: Main Golden Ratio Control Panel -->
+    <div class="cp-view active" id="viewMain">
+      <div class="juno-cp-slab" id="cpGoldenSlab">
+        <div class="g-tile" id="cpHeroTile">
+          <div class="hero-waves-wrap" aria-hidden="true">
+            <svg class="hero-wave-track w1" viewBox="0 0 800 180" preserveAspectRatio="none">
+              <path d="M0,48 C100,18 300,78 400,48 C500,18 700,78 800,48 L800,180 L0,180 Z" fill="var(--accent)" fill-opacity="0.09" stroke="none" />
+              <path d="M0,48 C100,18 300,78 400,48 C500,18 700,78 800,48" fill="none" stroke="var(--term-prompt)" stroke-opacity="0.26" stroke-width="1.15" />
+            </svg>
+            <svg class="hero-wave-track w2" viewBox="0 0 800 180" preserveAspectRatio="none">
+              <path d="M0,58 C100,88 300,28 400,58 C500,88 700,28 800,58 L800,180 L0,180 Z" fill="var(--accent)" fill-opacity="0.135" stroke="none" />
+              <path d="M0,58 C100,88 300,28 400,58 C500,88 700,28 800,58" fill="none" stroke="var(--term-prompt)" stroke-opacity="0.28" stroke-width="1.15" />
+            </svg>
+            <svg class="hero-wave-track w3" viewBox="0 0 800 180" preserveAspectRatio="none">
+              <path d="M0,66 C100,34 300,98 400,66 C500,34 700,98 800,66 L800,180 L0,180 Z" fill="var(--accent)" fill-opacity="0.18" stroke="none" />
+              <path d="M0,66 C100,34 300,98 400,66 C500,34 700,98 800,66" fill="none" stroke="var(--term-prompt)" stroke-opacity="0.30" stroke-width="1.15" />
+            </svg>
+          </div>
+
+          <div class="hero-birds" aria-hidden="true">
+            <svg viewBox="0 0 120 48" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round">
+              <path d="M12 20 Q18 14 24 19 Q30 14 36 20" />
+              <path d="M46 32 Q51 27 56 31 Q61 27 66 32" />
+              <path d="M84 14 Q89 9 94 13 Q99 9 104 14" />
+            </svg>
+          </div>
+
+          <div class="g-hero-stage">
+            <div class="g-hero-pane" id="cpHeroDefaultView">
+              <div class="g-hero-top">
+                <div>
+                  <div class="g-wordmark">JUNO</div>
+                  <div class="g-themesub" id="cpThemeSub">WINDOW SILL</div>
+                </div>
+                <div class="g-conn-pill" role="group" aria-label="Quick System Controls">
+                  <button type="button" class="g-conn-btn on" id="gBtnWifi" title="Wi-Fi"><i data-icon="wifi"></i></button>
+                  <button type="button" class="g-conn-btn on" id="gBtnVol" title="Mute / Unmute"><i data-icon="volume-2"></i></button>
+                  <button type="button" class="g-conn-btn on" id="gBtnBt" title="Bluetooth"><i data-icon="bluetooth"></i></button>
+                  <button type="button" class="g-conn-btn" id="gBtnNl" title="Night Light"><i data-icon="sunset"></i></button>
+                </div>
+              </div>
+
+              <div class="g-weather-pill">
+                <i data-icon="cloud-sun" data-size="22" style="color:var(--accent-text);"></i>
+                <div>
+                  <div class="g-weather-temp">29°C</div>
+                  <div class="g-weather-cond">PARTLY CLOUDY</div>
+                  <div class="g-weather-hilo">HIGH 31° / LOW 24°</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="g-hero-pane hidden" id="cpHeroCalView">
+              <div class="g-cal-head">
+                <span class="g-cal-title" id="cpCalMonthTitle">December 2026</span>
+                <button type="button" class="g-conn-btn" id="gBtnCalClose" title="Back to Waves"><i data-icon="x"></i></button>
+              </div>
+              <div class="g-cal-grid" id="cpCalGrid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Row: 1.618fr Left Hub (Controls | Tasks | Clock | Calendar) | 1fr Right Date & Battery -->
+        <div class="g-phi-bottom">
+          <div class="g-tile g-hub-tile">
+            <svg class="tile-wave-bg" viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,36 C110,12 290,62 400,34 L400,90 L0,90 Z" fill="var(--accent)" fill-opacity="0.10" stroke="none" />
+              <path d="M0,58 C120,76 280,36 400,56 L400,90 L0,90 Z" fill="var(--accent)" fill-opacity="0.14" stroke="none" />
+            </svg>
+            <div class="g-hub-tabs" id="gHubTabs" role="tablist">
+              <span class="g-hub-indicator" aria-hidden="true"></span>
+              <button type="button" class="g-hub-tab active" data-ghub="controls">Controls</button>
+              <button type="button" class="g-hub-tab" data-ghub="tasks">Tasks</button>
+              <button type="button" class="g-hub-tab" data-ghub="clock" id="tabClockLbl">Clock</button>
+              <button type="button" class="g-hub-tab" data-ghub="calendar">Calendar</button>
+            </div>
+            <div class="g-hub-body" id="gHubBody"></div>
+          </div>
+
+          <div class="g-phi-right">
+            <div class="g-phi-subtop" id="gDateTiles" title="Open Monthly Calendar">
+              <div class="g-date-stack">
+                <div class="g-tile g-mini-center"><span class="g-date-num" id="gLiveDay">28</span></div>
+                <div class="g-tile g-mini-center"><span class="g-date-wk" id="gLiveWk">MON</span></div>
+              </div>
+              <div class="g-tile g-mini-center">
+                <span class="g-date-mon" id="gLiveMon">DEC</span>
+                <span class="g-date-yr" id="gLiveYr">2026</span>
+              </div>
+            </div>
+
+            <div class="g-tile g-mini-center g-power-tile" id="gTilePower" title="Open Power Management in General Settings">
+              <svg class="tile-wave-bg" viewBox="0 0 200 70" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0,26 C60,10 140,46 200,24 L200,70 L0,70 Z" fill="var(--accent)" fill-opacity="0.13" stroke="none" />
+              </svg>
+              <div class="g-power-ring">
+                <svg viewBox="0 0 64 64" aria-hidden="true">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(16,32,51,0.14)" stroke-width="3.2" id="powerRingTrack" />
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="var(--accent)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="24.5" id="powerRingFill" />
+                </svg>
+                <div class="g-power-center">
+                  <span class="g-power-bolt" id="gPowerBolt" aria-hidden="true"><i data-icon="zap" data-size="11"></i></span>
+                  <span class="g-power-val" id="gPowerPct">85%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Celeron Compact Single-Tier Control Panel -->
+      <div id="cpCeleronView">
+        <div class="cel-grid">
+          <button type="button" class="cel-tile active" id="cBtnWifi"><i data-icon="wifi"></i><span>Wi-Fi</span></button>
+          <button type="button" class="cel-tile active" id="cBtnBt"><i data-icon="bluetooth"></i><span>Bluetooth</span></button>
+          <button type="button" class="cel-tile" id="cBtnNl"><i data-icon="sunset"></i><span>Night Light</span></button>
+          <button type="button" class="cel-tile" id="cBtnGameMode"><i data-icon="gamepad"></i><span>Game Mode</span></button>
+          <button type="button" class="cel-tile" id="cBtnGeneral" style="grid-column:1 / -1;"><i data-icon="sliders"></i><span>General Settings</span></button>
+        </div>
+        <div class="g-mini-slider"><i data-icon="sun"></i><input type="range" class="juno-slider" id="cSliderBright" min="30" max="100" value="100" /></div>
+        <div class="g-mini-slider"><i data-icon="volume-2"></i><input type="range" class="juno-slider" id="cSliderVol" min="0" max="100" value="72" /></div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: Focus Sub-Panel -->
+    <div class="cp-view" id="viewFocus">
+      <div class="sub-head">
+        <button type="button" class="back-btn" id="btnFocusBack"><i data-icon="chevron-left"></i></button>
+        <span class="sub-title">Focus</span>
+      </div>
+      <button type="button" class="focus-opt" data-focus="Do Not Disturb"><i data-icon="moon"></i><span>Do Not Disturb</span></button>
+      <button type="button" class="focus-opt" data-focus="Work"><i data-icon="briefcase"></i><span>Work</span></button>
+      <button type="button" class="focus-opt" data-focus="Sleep"><i data-icon="bed"></i><span>Sleep</span></button>
+      <button type="button" class="focus-opt" data-focus="Personal"><i data-icon="user"></i><span>Personal</span></button>
+    </div>
+
+    <!-- VIEW 3: Inline Settings (General | Panel | Themes | Boot | Studios) -->
+    <div class="cp-view" id="viewSettings">
+      <div class="sub-head">
+        <button type="button" class="back-btn" id="btnSetBack"><i data-icon="chevron-left"></i></button>
+        <span class="sub-title">Settings</span>
+      </div>
+      <div class="set-tabs">
+        <button type="button" class="set-tab active" data-stab="general">General</button>
+        <button type="button" class="set-tab" data-stab="panel">Panel</button>
+        <button type="button" class="set-tab" data-stab="themes">Themes</button>
+        <button type="button" class="set-tab" data-stab="boot">Boot</button>
+        <button type="button" class="set-tab" data-stab="apps">Studios</button>
+      </div>
+      <div class="set-scroll" id="setScroll"></div>
+    </div>
+
+    <!-- VIEW 4: Boot Command Panel Dev Notes Takeover -->
+    <div class="cp-view" id="viewTakeover">
+      <div class="sub-head" style="justify-content:space-between;">
+        <span class="sub-title">Devifer · Boot Dev Notes</span>
+        <button type="button" class="pill-btn" id="btnDismissTakeover">Dismiss</button>
+      </div>
+      <div class="set-scroll" id="takeoverList"></div>
+    </div>
+  </aside>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/optics.js"></script>
+  <script src="shared/dropdown.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    const audioOuts = ['Speakers', 'Headphones', 'Bluetooth'];
+    const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    let st = {
+      theme: 'sill',
+      edition: 'full_victus',
+      isCompact: false,
+      orientation: 'original',
+      timeFormat: '24h',
+      liveWaves: true,
+      nightLight: false,
+      dockEdge: 'bottom',
+      filmGrain: 'auto',
+      backgroundMotion: 'follow',
+      wallpaperMode: 'theme',
+      photoPath: '',
+      videoPath: '',
+      externalMonitorMode: 'extend',
+      powerMode: 'balanced',
+      displaySleepMins: 15,
+      gameModeAutoDetect: false,
+      hardwareProfile: 'full_victus',
+      refractionEnabled: true,
+      refractionStrength: 78,
+      prismFringe: 68,
+      causticRim: 80,
+      bootEnabled: true,
+      finalLandingTheme: 'sill',
+      ownerDisplayName: '',
+      slingshotTension: 'snappy',
+      waveEnergy: 'liquid',
+      bootNotesTakeover: true,
+      bootNotes: []
+    };
+
+    let bg = {
+      mode: 'dynamic',
+      dynamicStyle: 'theme',
+      picturePath: '',
+      pictureUrl: '',
+      fit: 'fill',
+      fitCss: { backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center center' },
+      solidColor: '#181b4a',
+      swatches: [],
+      recentImages: [],
+      slideshowFolder: '',
+      slideshowFolderName: '',
+      slideshowInterval: '15m',
+      slideshowShuffle: false,
+      slideshowCount: 0,
+      slideshowCurrent: '',
+      slideshowCurrentName: '',
+      slideshowUrl: '',
+      activeImageUrl: ''
+    };
+
+    const ui = {
+      view: 'main',
+      settingsTab: 'general',
+      hub: 'controls',
+      clockMode: 'timer',
+      wifi: true,
+      bt: true,
+      volume: 72,
+      muted: false,
+      brightness: 100,
+      batteryPct: 85,
+      charging: false,
+      hasBattery: false,
+      focus: null,
+      fanFull: false,
+      gameMode: false,
+      updateChecking: false,
+      updateInfo: {
+        version: '1.0.0',
+        commit: '',
+        channel: 'stable',
+        targetRef: '',
+        remoteCommit: '',
+        updateAvailable: false,
+        lastChecked: '',
+        updatedAt: '',
+        preUpdateSnapshot: ''
+      },
+      audioIdx: 0,
+      takeoverDismissed: false,
+      draggingSlider: false,
+      lastDockTimerCue: '',
+      lastDockClockTip: '',
+      lastSettingsSig: '',
+      lastAlarmsSig: '',
+      alarms: [],
+      newAlarmTime: '07:30',
+      newAlarmLabel: '',
+      newAlarmDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+      activeAlert: null,
+      tasks: [
+        { id: 1, text: 'Verify Phase 4 Liquid Glass UI', done: false },
+        { id: 2, text: 'Test Juno Word & Slides sync', done: true },
+        { id: 3, text: 'Prepare External Drive 2 image', done: false }
+      ]
+    };
+
+    /* Drift-free wall-clock Timer state (ticks 1/sec ONLY while running; 0% idle CPU) */
+    const timer = {
+      h: 0,
+      m: 5,
+      s: 0,
+      remainingMs: 5 * 60 * 1000,
+      endMs: 0,
+      running: false,
+      intervalId: null
+    };
+
+    const cpEl = document.getElementById('controlPanel');
+    const cpOpticsCanvas = document.getElementById('cpOpticsCanvas');
+    const cpTimerChip = document.getElementById('cpTimerChip');
+    const cpAlarmChip = document.getElementById('cpAlarmChip');
+    let cpOpticsPayload = null;
+    let cpOpticsResizeTimer = 0;
+    let reminderRefreshTimer = null;
+
+    function renderPanelOptics() {
+      if (!window.junoRenderOpticalPanel || !cpOpticsPayload) return;
+      window.junoRenderOpticalPanel({
+        panelEl: cpEl,
+        canvasEl: cpOpticsCanvas,
+        payload: cpOpticsPayload,
+        region: window.junoRegionForPanel(st.orientation),
+        radiusCss: 24,
+        bevelCss: 7,
+        options: {
+          enabled: st.refractionEnabled,
+          strength: st.refractionStrength,
+          prism: st.prismFringe,
+          caustic: st.causticRim,
+          isCompact: st.isCompact,
+          isLightTheme: document.body.classList.contains('theme-sill')
+        }
+      });
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (cpOpticsResizeTimer) clearTimeout(cpOpticsResizeTimer);
+        cpOpticsResizeTimer = setTimeout(() => {
+          cpOpticsResizeTimer = 0;
+          renderPanelOptics();
+        }, 50);
+      }).observe(cpEl);
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function formatTimerMs(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const hh = Math.floor(totalSec / 3600);
+      const mm = Math.floor((totalSec % 3600) / 60);
+      const ss = totalSec % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return hh > 0 ? `${pad(hh)}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
+    }
+
+    const DAY_TO_JS_DOW = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+    function computeAlarmRemainingMs(alarm, nowDate) {
+      if (!alarm || !alarm.enabled) return null;
+      const now = nowDate instanceof Date ? nowDate : new Date();
+      const nowMs = now.getTime();
+      if (typeof alarm.snoozeUntil === 'number' && alarm.snoozeUntil * 1000 > nowMs) {
+        return Math.max(1, (alarm.snoozeUntil * 1000) - nowMs);
+      }
+      const parts = String(alarm.time || '').split(':');
+      if (parts.length < 2) return null;
+      const hh = parseInt(parts[0], 10);
+      const mm = parseInt(parts[1], 10);
+      if (Number.isNaN(hh) || Number.isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+
+      const days = Array.isArray(alarm.days) ? alarm.days.filter((d) => DAY_TO_JS_DOW[d] !== undefined) : [];
+      if (days.length === 0) {
+        const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+        if (cand.getTime() <= nowMs) cand.setDate(cand.getDate() + 1);
+        return Math.max(1, cand.getTime() - nowMs);
+      }
+
+      let bestMs = null;
+      const allowedDows = new Set(days.map((d) => DAY_TO_JS_DOW[d]));
+      for (let offset = 0; offset <= 7; offset++) {
+        const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hh, mm, 0, 0);
+        if (!allowedDows.has(cand.getDay())) continue;
+        const diff = cand.getTime() - nowMs;
+        if (diff > 0 && (bestMs === null || diff < bestMs)) {
+          bestMs = diff;
+          break;
+        }
+      }
+      return bestMs;
+    }
+
+    function formatRemainingShort(ms, prefix = 'Rings in ') {
+      if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '';
+      if (ms < 60000) {
+        return `${prefix}${Math.max(1, Math.ceil(ms / 1000))}s`;
+      }
+      const totalMin = Math.max(1, Math.ceil(ms / 60000));
+      if (totalMin < 60) {
+        return `${prefix}${totalMin}m`;
+      }
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      return m > 0 ? `${prefix}${h}h ${m}m` : `${prefix}${h}h`;
+    }
+
+    function findNextArmedAlarm(nowDate) {
+      const now = nowDate instanceof Date ? nowDate : new Date();
+      let best = null;
+      for (const a of (ui.alarms || [])) {
+        if (!a || !a.enabled) continue;
+        const rem = computeAlarmRemainingMs(a, now);
+        if (rem !== null && (best === null || rem < best.remainingMs)) {
+          best = { alarm: a, remainingMs: rem };
+        }
+      }
+      return best;
+    }
+
+    function scheduleReminderRefresh() {
+      if (reminderRefreshTimer !== null) {
+        clearTimeout(reminderRefreshTimer);
+        reminderRefreshTimer = null;
+      }
+      const nextAlarm = findNextArmedAlarm();
+      if (!nextAlarm && !timer.running) return;
+      // When timer is running, tickTimer already updates every 1s; otherwise tick 1s under 1 min, else 30s.
+      if (timer.running) return;
+      const delayMs = nextAlarm && nextAlarm.remainingMs <= 65000 ? 1000 : 30000;
+      reminderRefreshTimer = setTimeout(() => {
+        reminderRefreshTimer = null;
+        refreshLiveAlarmCountdowns();
+        scheduleReminderRefresh();
+      }, delayMs);
+    }
+
+    function refreshLiveAlarmCountdowns() {
+      syncTimerBadges();
+      const listWrap = document.getElementById('alarmListWrap');
+      if (listWrap) {
+        listWrap.querySelectorAll('[data-alarm-meta-id]').forEach((node) => {
+          const aid = node.getAttribute('data-alarm-meta-id');
+          const found = (ui.alarms || []).find((x) => String(x.id) === String(aid));
+          if (found) node.textContent = formatAlarmMeta(found);
+        });
+      }
+    }
+
+    function stopTimerInterval() {
+      if (timer.intervalId !== null) {
+        clearInterval(timer.intervalId);
+        timer.intervalId = null;
+      }
+    }
+
+    function syncTimerBadges() {
+      const txt = formatTimerMs(timer.remainingMs);
+      const active = timer.running && timer.remainingMs > 0;
+      cpTimerChip.textContent = active ? `Timer · ${txt}` : txt;
+      cpTimerChip.classList.toggle('active', active);
+
+      const nextAlarm = findNextArmedAlarm();
+      if (cpAlarmChip) {
+        if (nextAlarm) {
+          const shortIn = formatRemainingShort(nextAlarm.remainingMs, 'In ');
+          cpAlarmChip.textContent = `${nextAlarm.alarm.time} · ${shortIn}`;
+          cpAlarmChip.title = `${nextAlarm.alarm.label || 'Alarm'} (${formatRemainingShort(nextAlarm.remainingMs, 'Rings in ')})`;
+          cpAlarmChip.classList.add('active');
+        } else {
+          cpAlarmChip.textContent = '';
+          cpAlarmChip.classList.remove('active');
+        }
+      }
+
+      const liveLine = document.getElementById('clockLiveLine');
+      if (liveLine) {
+        const parts = [];
+        if (active) parts.push(`Timer: ${txt} left`);
+        if (nextAlarm) parts.push(`${nextAlarm.alarm.time} · ${formatRemainingShort(nextAlarm.remainingMs, 'Rings in ')}`);
+        liveLine.textContent = parts.join('  ·  ');
+        liveLine.classList.toggle('active', parts.length > 0);
+      }
+
+      const tabLbl = document.getElementById('tabClockLbl');
+      if (tabLbl) tabLbl.textContent = active ? txt : 'Clock';
+      const readout = document.getElementById('timerReadout');
+      if (readout) readout.textContent = txt;
+      const startBtn = document.getElementById('btnTmToggle');
+      if (startBtn) {
+        const totalConfiguredMs = ((timer.h * 3600) + (timer.m * 60) + timer.s) * 1000;
+        startBtn.disabled = !timer.running && timer.remainingMs <= 0 && totalConfiguredMs <= 0;
+      }
+
+      const cueTxt = active ? txt : '';
+      const tipParts = [];
+      if (active) tipParts.push(`Timer: ${txt} left`);
+      if (nextAlarm) tipParts.push(`Alarm ${nextAlarm.alarm.time} (${formatRemainingShort(nextAlarm.remainingMs, 'Rings in ')})`);
+      const tipTxt = tipParts.join(' · ');
+      if (cueTxt !== ui.lastDockTimerCue || tipTxt !== ui.lastDockClockTip) {
+        ui.lastDockTimerCue = cueTxt;
+        ui.lastDockClockTip = tipTxt;
+        window.junoPostShell({ action: 'timerCue', text: cueTxt, tooltip: tipTxt });
+      }
+    }
+
+    function tickTimer() {
+      if (!timer.running) return;
+      timer.remainingMs = Math.max(0, timer.endMs - Date.now());
+      refreshLiveAlarmCountdowns();
+      if (timer.remainingMs <= 0) {
+        timer.running = false;
+        stopTimerInterval();
+        scheduleReminderRefresh();
+        showAlertBanner({ kind: 'timer', title: 'Timer Finished', sub: 'Countdown complete' });
+        window.junoPostShell({ action: 'systemAction', kind: 'playChime' });
+        window.junoPostShell({ action: 'systemAction', kind: 'notify', title: 'Juno Timer', body: 'Your countdown timer has finished.' });
+        if (ui.hub === 'clock' && ui.clockMode === 'timer') renderHub();
+      }
+    }
+
+    function startOrPauseTimer() {
+      if (timer.running) {
+        timer.remainingMs = Math.max(0, timer.endMs - Date.now());
+        timer.running = false;
+        stopTimerInterval();
+      } else {
+        if (timer.remainingMs <= 0) {
+          timer.remainingMs = ((timer.h * 3600) + (timer.m * 60) + timer.s) * 1000;
+        }
+        if (timer.remainingMs <= 0) return;
+        timer.endMs = Date.now() + timer.remainingMs;
+        timer.running = true;
+        stopTimerInterval();
+        timer.intervalId = setInterval(tickTimer, 1000);
+      }
+      syncTimerBadges();
+      scheduleReminderRefresh();
+      if (ui.hub === 'clock') renderHub();
+    }
+
+    function setTimerPreset(mins) {
+      timer.running = false;
+      stopTimerInterval();
+      timer.h = Math.floor(mins / 60);
+      timer.m = mins % 60;
+      timer.s = 0;
+      timer.remainingMs = mins * 60 * 1000;
+      syncTimerBadges();
+      scheduleReminderRefresh();
+      if (ui.hub === 'clock') renderHub();
+    }
+
+    function resetTimer() {
+      timer.running = false;
+      stopTimerInterval();
+      timer.remainingMs = ((timer.h * 3600) + (timer.m * 60) + timer.s) * 1000;
+      syncTimerBadges();
+      scheduleReminderRefresh();
+      if (ui.hub === 'clock') renderHub();
+    }
+
+    function showAlertBanner(info) {
+      ui.activeAlert = info;
+      const b = document.getElementById('alertBanner');
+      document.getElementById('alertTitle').textContent = info.title || 'Alarm';
+      document.getElementById('alertSub').textContent = info.sub || '';
+      document.getElementById('btnAlertSnooze').style.display = info.kind === 'alarm' ? '' : 'none';
+      b.classList.add('active');
+    }
+
+    function hideAlertBanner() {
+      ui.activeAlert = null;
+      document.getElementById('alertBanner').classList.remove('active');
+    }
+
+    function applyOrientationClass(orient) {
+      const m = (orient || 'original').toLowerCase();
+      document.body.classList.remove('orient-original', 'orient-central', 'orient-top_center');
+      document.body.classList.add(`orient-${m === 'central' || m === 'top_center' ? m : 'original'}`);
+    }
+
+    window.__junoPanelPrepareIn = function () {
+      applyOrientationClass(st.orientation);
+      cpEl.classList.remove('is-closing', 'is-open');
+      void cpEl.offsetWidth;
+    };
+
+    window.__junoPanelAnimateIn = function () {
+      applyOrientationClass(st.orientation);
+      cpEl.classList.remove('is-closing', 'is-open');
+      void cpEl.offsetWidth;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          cpEl.classList.add('is-open');
+        });
+      });
+    };
+
+    window.__junoPanelAnimateOut = function () {
+      cpEl.classList.remove('is-open');
+      cpEl.classList.add('is-closing');
+    };
+
+    window.__junoAlarmTriggered = function (alarm) {
+      if (!alarm) return;
+      showAlertBanner({
+        kind: 'alarm',
+        alarmId: alarm.id,
+        title: `Alarm · ${alarm.time}`,
+        sub: alarm.label || 'Scheduled alarm'
+      });
+    };
+
+    function paintSliderFill(inp) {
+      if (!inp) return;
+      const min = Number(inp.min || 0), max = Number(inp.max || 100), val = Number(inp.value || 0);
+      const pct = Math.max(0, Math.min(100, ((val - min) / Math.max(1, max - min)) * 100));
+      const track = document.body.classList.contains('theme-sill') ? 'rgba(16, 32, 51, 0.16)' : 'rgba(255, 255, 255, 0.16)';
+      inp.style.background = `linear-gradient(90deg, var(--accent) 0%, var(--accent) ${pct}%, ${track} ${pct}%, ${track} 100%)`;
+    }
+
+    function switchView(name) {
+      ui.view = name;
+      ['viewMain', 'viewFocus', 'viewSettings', 'viewTakeover'].forEach((id) => {
+        document.getElementById(id).classList.toggle('active', id === `view${name[0].toUpperCase()}${name.slice(1)}`);
+      });
+      if (name === 'settings') renderSettingsTab();
+    }
+
+    window.__junoPanelView = function (sub) {
+      if (sub === 'themes') {
+        ui.settingsTab = 'themes';
+        switchView('settings');
+      } else if (sub === 'general') {
+        ui.settingsTab = 'general';
+        switchView('settings');
+      } else if (sub === 'settings') {
+        ui.settingsTab = 'general';
+        switchView('settings');
+      } else {
+        switchView('main');
+      }
+    };
+
+    window.__junoPanelOpened = function () {
+      window.junoPostShell({ action: 'refreshTelemetry' });
+      renderPanelOptics();
+    };
+
+    window.__junoSyncOptics = function (opt) {
+      if (!opt) return;
+      cpOpticsPayload = opt;
+      if (opt.source === 'cycle_24h' || (bg.mode === 'dynamic' && (bg.dynamicStyle === 'cycle_24h' || st.wallpaperMode === 'cycle_24h'))) {
+        const cyc = window.junoSample24hCycle();
+        window.junoApplyDynamicPalette(cyc);
+        document.getElementById('cpThemeSub').textContent = `24H · ${cyc.dominant.name.toUpperCase()}`;
+      } else if (opt.source === 'photo' || opt.source === 'slideshow' || opt.source === 'solid') {
+        window.junoApplyTheme(opt.isLight ? 'sill' : (window.JUNO_THEMES[st.theme] && !window.JUNO_THEMES[st.theme].light ? st.theme : 'cool'));
+      }
+      renderPanelOptics();
+    };
+
+    function updateDates() {
+      const now = new Date();
+      const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const mons = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+      document.getElementById('gLiveDay').textContent = String(now.getDate());
+      document.getElementById('gLiveWk').textContent = days[now.getDay()];
+      document.getElementById('gLiveMon').textContent = mons[now.getMonth()];
+      document.getElementById('gLiveYr').textContent = String(now.getFullYear());
+    }
+
+    function buildCalendar() {
+      const now = new Date();
+      const y = now.getFullYear(), m = now.getMonth(), today = now.getDate();
+      const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+      document.getElementById('cpCalMonthTitle').textContent = `${names[m]} ${y}`;
+      const dows = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+      const first = new Date(y, m, 1).getDay();
+      const total = new Date(y, m + 1, 0).getDate();
+      let html = dows.map((d) => `<div class="g-cal-dow">${d}</div>`).join('');
+      for (let i = 0; i < first; i++) html += `<div class="g-cal-day muted">·</div>`;
+      for (let d = 1; d <= total; d++) html += `<div class="g-cal-day ${d === today ? 'today' : ''}">${d}</div>`;
+      document.getElementById('cpCalGrid').innerHTML = html;
+    }
+
+    function closeOpenDropdowns(exceptEl) {
+      return window.junoCloseDropdowns ? window.junoCloseDropdowns(exceptEl) : false;
+    }
+
+    function renderJunoDropdown(cfg) {
+      return window.junoRenderDropdown(cfg);
+    }
+
+    function bindJunoDropdown(root, id, onChange) {
+      return window.junoBindDropdown(root, id, onChange);
+    }
+
+    function isEditingInput() {
+      if (window.junoHasOpenDropdown && window.junoHasOpenDropdown()) return true;
+      if (document.querySelector('.juno-select.open')) return true;
+      const ae = document.activeElement;
+      return Boolean(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'));
+    }
+
+    function computeSettingsSig() {
+      return JSON.stringify({
+        theme: st.theme,
+        isCompact: st.isCompact,
+        orientation: st.orientation,
+        dockEdge: st.dockEdge,
+        timeFormat: st.timeFormat,
+        nightLight: st.nightLight,
+        filmGrain: st.filmGrain,
+        externalMonitorMode: st.externalMonitorMode,
+        wallpaperMode: st.wallpaperMode,
+        photoPath: st.photoPath,
+        videoPath: st.videoPath,
+        powerMode: st.powerMode,
+        displaySleepMins: st.displaySleepMins,
+        gameModeAutoDetect: st.gameModeAutoDetect,
+        gameModeActive: ui.gameMode,
+        refractionEnabled: st.refractionEnabled,
+        refractionStrength: st.refractionStrength,
+        prismFringe: st.prismFringe,
+        causticRim: st.causticRim,
+        ownerDisplayName: st.ownerDisplayName,
+        finalLandingTheme: st.finalLandingTheme,
+        slingshotTension: st.slingshotTension,
+        waveEnergy: st.waveEnergy,
+        bgMode: bg.mode,
+        bgDyn: bg.dynamicStyle,
+        bgPic: bg.picturePath,
+        bgFit: bg.fit,
+        bgSolid: bg.solidColor,
+        bgRecentLen: (bg.recentImages || []).length,
+        bgSlideFolder: bg.slideshowFolder,
+        bgSlideInt: bg.slideshowInterval,
+        bgSlideShuf: bg.slideshowShuffle,
+        bgSlideCur: bg.slideshowCurrent,
+        updAvail: Boolean(ui.updateInfo && ui.updateInfo.updateAvailable),
+        updChk: ui.updateChecking,
+        updLast: (ui.updateInfo && ui.updateInfo.lastChecked) || '',
+        updSnap: (ui.updateInfo && ui.updateInfo.preUpdateSnapshot) || '',
+        updVer: (ui.updateInfo && ui.updateInfo.version) || ''
+      });
+    }
+
+    function formatAlarmRepeat(days) {
+      if (!Array.isArray(days) || days.length === 0) return 'Once';
+      if (days.length === 7) return 'Daily';
+      const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+      if (days.length === 5 && wd.every((d) => days.includes(d))) return 'Weekdays';
+      const we = ['Sat', 'Sun'];
+      if (days.length === 2 && we.every((d) => days.includes(d))) return 'Weekends';
+      return days.join(' ');
+    }
+
+    function formatAlarmMeta(a) {
+      const parts = [];
+      if (a && a.enabled) {
+        const remMs = computeAlarmRemainingMs(a);
+        const remTxt = formatRemainingShort(remMs, 'Rings in ');
+        if (typeof a.snoozeUntil === 'number' && a.snoozeUntil * 1000 > Date.now()) {
+          parts.push(remTxt ? `Snoozed · ${remTxt}` : 'Snoozed');
+        } else if (remTxt) {
+          parts.push(remTxt);
+        }
+      }
+      parts.push(formatAlarmRepeat(a ? a.days : []));
+      return parts.join(' · ');
+    }
+
+    function renderAlarmRowsHtml() {
+      if (!ui.alarms.length) {
+        return '<div class="set-sub" style="padding:2px 4px;">No alarms saved (~/.config/juno/alarms.json)</div>';
+      }
+      return ui.alarms.map((a) => `
+        <div class="alarm-row ${a.enabled ? '' : 'off'}">
+          <div class="alarm-info">
+            <div class="alarm-top">
+              <span class="alarm-time">${esc(a.time)}</span>
+              <span class="alarm-lbl" title="${esc(a.label)}">${esc(a.label)}</span>
+            </div>
+            <div class="alarm-meta" data-alarm-meta-id="${esc(a.id)}">${esc(formatAlarmMeta(a))}</div>
+          </div>
+          <span class="alarm-acts">
+            <button type="button" class="pill-btn ${a.enabled ? 'active' : ''}" style="padding:2px 7px;font-size:9.5px;" data-atog="${esc(a.id)}">${a.enabled ? 'On' : 'Off'}</button>
+            <button type="button" class="pill-btn" style="padding:2px 6px;font-size:9.5px;" data-adel="${esc(a.id)}" title="Delete">×</button>
+          </span>
+        </div>`).join('');
+    }
+
+    function bindAlarmRowActions(container) {
+      if (!container) return;
+      container.querySelectorAll('[data-atog]').forEach((b) => b.addEventListener('click', () => {
+        window.junoPostShell({ action: 'toggleAlarm', id: b.dataset.atog });
+      }));
+      container.querySelectorAll('[data-adel]').forEach((b) => b.addEventListener('click', () => {
+        window.junoPostShell({ action: 'deleteAlarm', id: b.dataset.adel });
+      }));
+    }
+
+    function patchLiveNodes() {
+      const t = window.JUNO_THEMES[st.theme] || window.JUNO_THEMES.sill;
+      if (st.wallpaperMode === 'cycle_24h') {
+        const cyc = window.junoSample24hCycle();
+        document.getElementById('cpThemeSub').textContent = `24H · ${cyc.dominant.name.toUpperCase()}`;
+      } else {
+        document.getElementById('cpThemeSub').textContent = t.name.toUpperCase();
+      }
+      document.getElementById('gBtnWifi').classList.toggle('on', ui.wifi);
+      document.getElementById('gBtnVol').classList.toggle('on', !ui.muted && ui.volume > 0);
+      document.getElementById('gBtnBt').classList.toggle('on', ui.bt);
+      document.getElementById('gBtnNl').classList.toggle('on', Boolean(st.nightLight));
+
+      document.getElementById('cBtnWifi').classList.toggle('active', ui.wifi);
+      document.getElementById('cBtnBt').classList.toggle('active', ui.bt);
+      document.getElementById('cBtnNl').classList.toggle('active', Boolean(st.nightLight));
+      const cGm = document.getElementById('cBtnGameMode');
+      if (cGm) cGm.classList.toggle('active', Boolean(ui.gameMode));
+
+      const gGm = document.getElementById('gBtnGameMode');
+      if (gGm) {
+        gGm.classList.toggle('active', Boolean(ui.gameMode));
+        const stLbl = gGm.querySelector('.g-mini-btn-state');
+        if (stLbl) stLbl.textContent = ui.gameMode ? 'Active' : 'Off';
+      }
+
+      const cb = document.getElementById('cSliderBright');
+      const cv = document.getElementById('cSliderVol');
+      if (cb && !ui.draggingSlider && document.activeElement !== cb) {
+        cb.value = String(ui.brightness);
+        paintSliderFill(cb);
+      }
+      if (cv && !ui.draggingSlider && document.activeElement !== cv) {
+        cv.value = String(ui.volume);
+        paintSliderFill(cv);
+      }
+
+      const gb = document.getElementById('gSliderBright');
+      const gv = document.getElementById('gSliderVol');
+      if (gb && !ui.draggingSlider && document.activeElement !== gb) {
+        gb.value = String(ui.brightness);
+        paintSliderFill(gb);
+      }
+      if (gv && !ui.draggingSlider && document.activeElement !== gv) {
+        gv.value = String(ui.volume);
+        paintSliderFill(gv);
+      }
+
+      const dispBtn = document.getElementById('gBtnDisp');
+      if (dispBtn) {
+        const extend = (st.externalMonitorMode || 'extend') === 'extend';
+        dispBtn.classList.toggle('active', !extend);
+        const sp = dispBtn.querySelector('span');
+        if (sp) sp.textContent = extend ? 'Extend' : 'Mirror';
+      }
+
+      const pct = Math.max(0, Math.min(100, ui.batteryPct));
+      const circ = 163.36;
+      const batLabel = ui.hasBattery ? (ui.charging ? 'Charging' : 'On Battery') : 'AC Power';
+      document.getElementById('gPowerPct').textContent = `${pct}%`;
+      const boltEl = document.getElementById('gPowerBolt');
+      if (boltEl) boltEl.classList.toggle('charging', Boolean(ui.charging));
+      document.getElementById('powerRingFill').setAttribute('stroke-dashoffset', String((circ * (1 - pct / 100)).toFixed(1)));
+      document.getElementById('powerRingTrack').setAttribute('stroke', t.light ? 'rgba(16,32,51,0.14)' : 'rgba(255,255,255,0.16)');
+
+      const setBat = document.getElementById('setBatStatus');
+      if (setBat) setBat.textContent = `${pct}% · ${batLabel}`;
+    }
+
+    function syncControlsUI(forceHubRender) {
+      patchLiveNodes();
+      const body = document.getElementById('gHubBody');
+      if (forceHubRender || (body && body.children.length === 0)) {
+        renderHub();
+      }
+    }
+
+    function renderHub() {
+      const body = document.getElementById('gHubBody');
+      if (ui.hub === 'controls') {
+        const extend = (st.externalMonitorMode || 'extend') === 'extend';
+        body.innerHTML = `
+          <div class="g-mini-slider">
+            <i data-icon="sun"></i>
+            <input type="range" class="juno-slider" id="gSliderBright" min="30" max="100" value="${ui.brightness}" aria-label="Brightness" />
+          </div>
+          <div class="g-mini-slider">
+            <i data-icon="volume-2"></i>
+            <input type="range" class="juno-slider" id="gSliderVol" min="0" max="100" value="${ui.volume}" aria-label="Volume" />
+          </div>
+          <div class="g-ctrl-mini-grid">
+            <button type="button" class="g-mini-btn ${ui.focus ? 'active' : ''}" id="gBtnFocus"><i data-icon="moon"></i><span>${ui.focus || 'Focus'}</span></button>
+            <button type="button" class="g-mini-btn ${ui.fanFull ? 'active' : ''}" id="gBtnFan"><i data-icon="fan"></i><span>${ui.fanFull ? 'Full' : 'Auto'}</span></button>
+            <button type="button" class="g-mini-btn ${!extend ? 'active' : ''}" id="gBtnDisp"><i data-icon="monitor"></i><span>${extend ? 'Extend' : 'Mirror'}</span></button>
+            <button type="button" class="g-mini-btn" id="gBtnAud"><i data-icon="headphones"></i><span>${audioOuts[ui.audioIdx]}</span></button>
+            <button type="button" class="g-mini-btn span-2 ${ui.gameMode ? 'active' : ''}" id="gBtnGameMode" title="Toggle Juno Game Mode (juno-game-mode)">
+              <span class="g-mini-btn-left"><i data-icon="gamepad"></i><span>Game Mode</span></span>
+              <span class="g-mini-btn-state">${ui.gameMode ? 'Active' : 'Off'}</span>
+            </button>
+          </div>
+        `;
+        window.junoRenderIcons(body);
+        const brInp = body.querySelector('#gSliderBright');
+        const vlInp = body.querySelector('#gSliderVol');
+        paintSliderFill(brInp);
+        paintSliderFill(vlInp);
+        brInp.addEventListener('input', (e) => {
+          ui.brightness = Number(e.target.value);
+          paintSliderFill(e.target);
+          window.junoPostShell({ action: 'systemAction', kind: 'brightness', value: ui.brightness });
+        });
+        vlInp.addEventListener('input', (e) => {
+          ui.volume = Number(e.target.value);
+          ui.muted = ui.volume === 0;
+          paintSliderFill(e.target);
+          window.junoPostShell({ action: 'systemAction', kind: 'volume', value: ui.volume });
+        });
+        body.querySelector('#gBtnFocus').addEventListener('click', () => switchView('focus'));
+        body.querySelector('#gBtnFan').addEventListener('click', () => {
+          ui.fanFull = !ui.fanFull;
+          renderHub();
+        });
+        body.querySelector('#gBtnDisp').addEventListener('click', () => {
+          const next = extend ? 'mirror' : 'extend';
+          window.junoPostShell({ action: 'updateSettings', patch: { externalMonitorMode: next } });
+        });
+        body.querySelector('#gBtnAud').addEventListener('click', () => {
+          ui.audioIdx = (ui.audioIdx + 1) % audioOuts.length;
+          renderHub();
+        });
+        body.querySelector('#gBtnGameMode').addEventListener('click', () => {
+          ui.gameMode = !ui.gameMode;
+          window.junoPostShell({ action: 'systemAction', kind: 'gameMode', value: ui.gameMode });
+          patchLiveNodes();
+        });
+      } else if (ui.hub === 'tasks') {
+        body.innerHTML = ui.tasks.map((t) => `
+          <div class="g-task-item ${t.done ? 'done' : ''}" data-tid="${t.id}">
+            <span class="g-task-dot"></span>
+            <span>${esc(t.text)}</span>
+          </div>
+        `).join('');
+        body.querySelectorAll('.g-task-item').forEach((el) => {
+          el.addEventListener('click', () => {
+            const item = ui.tasks.find((x) => x.id === Number(el.dataset.tid));
+            if (item) { item.done = !item.done; renderHub(); }
+          });
+        });
+      } else if (ui.hub === 'clock') {
+        const subBar = `
+          <div class="clock-sub-bar">
+            <button type="button" class="clock-sub-btn ${ui.clockMode === 'timer' ? 'active' : ''}" data-cmode="timer">Timer</button>
+            <button type="button" class="clock-sub-btn ${ui.clockMode === 'alarm' ? 'active' : ''}" data-cmode="alarm">Alarms (${ui.alarms.length})</button>
+          </div>
+          <div id="clockLiveLine" class="clock-live-line"></div>`;
+        if (ui.clockMode === 'timer') {
+          const totalSetMs = ((timer.h * 3600) + (timer.m * 60) + timer.s) * 1000;
+          const startDisabled = !timer.running && timer.remainingMs <= 0 && totalSetMs <= 0;
+          const disAttr = timer.running ? ' disabled' : '';
+          body.innerHTML = `${subBar}
+            <div id="timerReadout" class="timer-readout">${formatTimerMs(timer.remainingMs)}</div>
+            <div class="timer-hms">
+              <input type="number" id="tmH" min="0" max="23" value="${timer.h}" title="Hours" placeholder="H"${disAttr} />
+              <input type="number" id="tmM" min="0" max="59" value="${timer.m}" title="Minutes" placeholder="M"${disAttr} />
+              <input type="number" id="tmS" min="0" max="59" value="${timer.s}" title="Seconds" placeholder="S"${disAttr} />
+            </div>
+            <div class="timer-presets">
+              <button type="button" class="pill-btn" data-preset="5">5m</button>
+              <button type="button" class="pill-btn" data-preset="15">15m</button>
+              <button type="button" class="pill-btn" data-preset="25">25m</button>
+            </div>
+            <div class="timer-row">
+              <button type="button" class="pill-btn primary" id="btnTmToggle"${startDisabled ? ' disabled' : ''}>${timer.running ? 'Pause' : 'Start'}</button>
+              <button type="button" class="pill-btn" id="btnTmReset">Reset</button>
+            </div>`;
+          const syncInputs = () => {
+            if (timer.running) return;
+            timer.h = Math.max(0, Math.min(23, parseInt(body.querySelector('#tmH').value || '0', 10) || 0));
+            timer.m = Math.max(0, Math.min(59, parseInt(body.querySelector('#tmM').value || '0', 10) || 0));
+            timer.s = Math.max(0, Math.min(59, parseInt(body.querySelector('#tmS').value || '0', 10) || 0));
+            timer.remainingMs = ((timer.h * 3600) + (timer.m * 60) + timer.s) * 1000;
+            syncTimerBadges();
+          };
+          ['#tmH', '#tmM', '#tmS'].forEach((id) => {
+            const inp = body.querySelector(id);
+            inp.addEventListener('input', syncInputs);
+            inp.addEventListener('change', syncInputs);
+          });
+          body.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => setTimerPreset(Number(b.dataset.preset))));
+          body.querySelector('#btnTmToggle').addEventListener('click', startOrPauseTimer);
+          body.querySelector('#btnTmReset').addEventListener('click', resetTimer);
+          syncTimerBadges();
+        } else {
+          body.innerHTML = `${subBar}
+            <div class="alarm-form">
+              <div class="alarm-inputs">
+                <input type="time" id="inpAlarmTime" value="${esc(ui.newAlarmTime)}" />
+                <input type="text" id="inpAlarmLbl" placeholder="Label" value="${esc(ui.newAlarmLabel)}" />
+                <button type="button" class="pill-btn primary" id="btnAddAlarm" style="padding:3px 9px;">+</button>
+              </div>
+              <div class="day-pills">
+                ${ALL_DAYS.map((d) => `<button type="button" class="day-pill ${ui.newAlarmDays.includes(d) ? 'on' : ''}" data-day="${d}">${d[0]}</button>`).join('')}
+              </div>
+            </div>
+            <div id="alarmListWrap" style="display:flex;flex-direction:column;gap:5px;">${renderAlarmRowsHtml()}</div>`;
+          body.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => {
+            const d = b.dataset.day;
+            if (ui.newAlarmDays.includes(d)) ui.newAlarmDays = ui.newAlarmDays.filter((x) => x !== d);
+            else ui.newAlarmDays = [...ui.newAlarmDays, d];
+            b.classList.toggle('on', ui.newAlarmDays.includes(d));
+          }));
+          body.querySelector('#inpAlarmTime').addEventListener('change', (e) => { ui.newAlarmTime = e.target.value || '07:30'; });
+          body.querySelector('#inpAlarmLbl').addEventListener('input', (e) => { ui.newAlarmLabel = e.target.value; });
+          body.querySelector('#btnAddAlarm').addEventListener('click', () => {
+            const tVal = body.querySelector('#inpAlarmTime').value || '07:30';
+            const lVal = body.querySelector('#inpAlarmLbl').value.trim() || 'Alarm';
+            ui.newAlarmLabel = '';
+            body.querySelector('#inpAlarmLbl').value = '';
+            window.junoPostShell({ action: 'createAlarm', time: tVal, label: lVal, days: ui.newAlarmDays });
+          });
+          bindAlarmRowActions(body.querySelector('#alarmListWrap'));
+          syncTimerBadges();
+        }
+        body.querySelectorAll('[data-cmode]').forEach((b) => b.addEventListener('click', () => {
+          ui.clockMode = b.dataset.cmode;
+          renderHub();
+        }));
+      } else {
+        body.innerHTML = `
+          <div class="g-task-item" data-launch="workspace"><span class="g-task-dot"></span><span>Open Juno Workspace &amp; Gantt</span></div>
+          <div class="g-task-item" data-launch="devifer"><span class="g-task-dot"></span><span>Open Devifer Dev Notes</span></div>
+        `;
+        body.querySelectorAll('[data-launch]').forEach((el) => {
+          el.addEventListener('click', () => window.junoPostShell({ action: 'launch', app: el.dataset.launch }));
+        });
+      }
+    }
+
+    let powerArmTimer = 0;
+
+    function renderSettingsTab() {
+      document.querySelectorAll('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === ui.settingsTab));
+      const el = document.getElementById('setScroll');
+      if (powerArmTimer) { clearTimeout(powerArmTimer); powerArmTimer = 0; }
+
+      if (ui.settingsTab === 'general') {
+        const batLabel = ui.hasBattery ? (ui.charging ? 'Charging' : 'On Battery') : 'AC Power';
+        const batStatus = `${ui.batteryPct}% · ${batLabel}`;
+        const sleepOpts = [[5, '5 min'], [15, '15 min'], [30, '30 min'], [0, 'Never']];
+        const grainOpts = [['auto', 'Auto'], ['soft', 'Soft'], ['strong', 'Strong'], ['off', 'Off']];
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">Power Management</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Battery</span>
+                  <span class="set-row-sub">Hardware power source</span>
+                </div>
+                <span class="set-readout" id="setBatStatus">${esc(batStatus)}</span>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Power Mode</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Power Mode">
+                  <button type="button" class="juno-seg-opt ${st.powerMode === 'power_saver' ? 'active' : ''}" data-pm="power_saver">Saver</button>
+                  <button type="button" class="juno-seg-opt ${st.powerMode === 'balanced' ? 'active' : ''}" data-pm="balanced">Balanced</button>
+                  <button type="button" class="juno-seg-opt ${st.powerMode === 'performance' ? 'active' : ''}" data-pm="performance">Performance</button>
+                </div>
+              </div>
+              ${ui.gameMode ? `
+              <div class="set-row-item" id="rowGameModeNote">
+                <div class="set-row-text">
+                  <span class="set-row-title">Game Mode Active</span>
+                  <span class="set-row-sub">Desktop FX paused · dock quieted (${esc(st.hardwareProfile || 'auto')})</span>
+                </div>
+                <button type="button" class="set-flat-btn" id="btnExitGameMode">Exit</button>
+              </div>` : ''}
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Auto-detect Fullscreen Games</span>
+                  <span class="set-row-sub">Saved preference for Phase 5 detection</span>
+                </div>
+                <button type="button" class="juno-switch ${st.gameModeAutoDetect ? 'on' : ''}" id="swGameAutoDetect" role="switch" aria-checked="${Boolean(st.gameModeAutoDetect)}" aria-label="Toggle Auto-detect Fullscreen Games"></button>
+              </div>
+              <div class="set-action-bar" role="group" aria-label="Power Actions">
+                <button type="button" class="set-action-btn" id="btnGenLock"><i data-icon="lock"></i><span>Lock</span></button>
+                <button type="button" class="set-action-btn" id="btnGenSuspend"><i data-icon="moon"></i><span>Suspend</span></button>
+                <button type="button" class="set-action-btn" id="btnGenReboot" data-confirm="reboot"><i data-icon="rotate-ccw"></i><span>Reboot</span></button>
+                <button type="button" class="set-action-btn" id="btnGenShutdown" data-confirm="shutdown"><i data-icon="power"></i><span>Shutdown</span></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Display &amp; Sleep</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Display Idle / Sleep Timeout</span>
+                  <span class="set-row-sub">Screen blank &amp; idle timer</span>
+                </div>
+                ${renderJunoDropdown({ id: 'selSleep', ariaLabel: 'Display Idle Timeout', value: st.displaySleepMins, options: sleepOpts })}
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">External Display</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="External Display">
+                  <button type="button" class="juno-seg-opt ${st.externalMonitorMode === 'extend' ? 'active' : ''}" data-ext="extend">Extend</button>
+                  <button type="button" class="juno-seg-opt ${st.externalMonitorMode === 'mirror' ? 'active' : ''}" data-ext="mirror">Mirror</button>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Night Light</span>
+                  <span class="set-row-sub">Warm 4500K evening tint</span>
+                </div>
+                <button type="button" class="juno-switch ${st.nightLight ? 'on' : ''}" id="swNightLight" role="switch" aria-checked="${Boolean(st.nightLight)}" aria-label="Toggle Night Light"></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">System</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Desktop Edition</span>
+                  <span class="set-row-sub">Golden Ratio or Celeron Compact</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Desktop Edition">
+                  <button type="button" class="juno-seg-opt ${!st.isCompact ? 'active' : ''}" data-ed="full_victus">Golden</button>
+                  <button type="button" class="juno-seg-opt ${st.isCompact ? 'active' : ''}" data-ed="celeron_compact">Compact</button>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Clock Format</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Clock Format">
+                  <button type="button" class="juno-seg-opt ${st.timeFormat === '24h' ? 'active' : ''}" data-tf="24h">24h</button>
+                  <button type="button" class="juno-seg-opt ${st.timeFormat === '12h' ? 'active' : ''}" data-tf="12h">12h</button>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Film Grain</span>
+                </div>
+                ${renderJunoDropdown({ id: 'selGrain', ariaLabel: 'Film Grain', value: st.filmGrain, options: grainOpts })}
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Task Manager</span>
+                  <span class="set-row-sub">Live processes &amp; performance</span>
+                </div>
+                <button type="button" class="set-flat-btn" id="btnGenMonitor"><i data-icon="activity"></i><span>Open</span></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Updates</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">${ui.updateInfo.updateAvailable ? '<span class="upd-dot" aria-hidden="true"></span>' : ''}Juno OS ${esc(ui.updateInfo.version || '1.0.0')}</span>
+                  <span class="set-row-sub">${ui.updateInfo.commit ? `Commit ${esc(ui.updateInfo.commit)} · ` : ''}${esc(ui.updateInfo.channel || 'stable')} · Checked ${esc(ui.updateInfo.lastChecked ? ui.updateInfo.lastChecked.replace('T', ' ').slice(0, 16) : 'Never')}</span>
+                </div>
+                <span class="set-readout" id="updStatusLbl">${ui.updateChecking ? 'Checking…' : (ui.updateInfo.updateAvailable ? 'Update available' : 'Up to date')}</span>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Rollback Snapshot</span>
+                  <span class="set-row-sub" id="updSnapSub">${esc(ui.updateInfo.preUpdateSnapshot || 'None recorded yet')}</span>
+                </div>
+              </div>
+              <div class="set-action-bar cols-2" role="group" aria-label="Update Actions">
+                <button type="button" class="set-action-btn" id="btnCheckUpdates"${ui.updateChecking ? ' disabled' : ''}><i data-icon="refresh"></i><span>${ui.updateChecking ? 'Checking…' : 'Check for Updates'}</span></button>
+                <button type="button" class="set-action-btn" id="btnApplyUpdates"><i data-icon="arrow-right"></i><span>Update Now</span></button>
+              </div>
+            </div>
+          </section>
+        `;
+        window.junoRenderIcons(el);
+
+        el.querySelectorAll('[data-pm]').forEach((b) => b.addEventListener('click', () => {
+          const pm = b.dataset.pm;
+          window.junoPostShell({ action: 'updateSettings', patch: { powerMode: pm } });
+          window.junoPostShell({ action: 'systemAction', kind: 'powerProfile', value: pm });
+        }));
+        const btnExitGm = el.querySelector('#btnExitGameMode');
+        if (btnExitGm) {
+          btnExitGm.addEventListener('click', () => {
+            ui.gameMode = false;
+            window.junoPostShell({ action: 'systemAction', kind: 'gameMode', value: false });
+            renderSettingsTab();
+          });
+        }
+        el.querySelector('#swGameAutoDetect').addEventListener('click', () => {
+          st.gameModeAutoDetect = !st.gameModeAutoDetect;
+          window.junoPostShell({ action: 'updateSettings', patch: { gameModeAutoDetect: st.gameModeAutoDetect } });
+        });
+        bindJunoDropdown(el, 'selSleep', (val) => {
+          window.junoPostShell({ action: 'updateSettings', patch: { displaySleepMins: Number(val) } });
+        });
+        el.querySelectorAll('[data-ext]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { externalMonitorMode: b.dataset.ext } });
+        }));
+        el.querySelector('#swNightLight').addEventListener('click', () => {
+          st.nightLight = !st.nightLight;
+          window.junoPostShell({ action: 'systemAction', kind: 'nightLight', value: st.nightLight });
+          syncControlsUI();
+        });
+        el.querySelectorAll('[data-ed]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { edition: b.dataset.ed } });
+        }));
+        el.querySelectorAll('[data-tf]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { timeFormat: b.dataset.tf } });
+        }));
+        bindJunoDropdown(el, 'selGrain', (val) => {
+          window.junoPostShell({ action: 'updateSettings', patch: { filmGrain: val } });
+        });
+        el.querySelector('#btnGenLock').addEventListener('click', () => window.junoPostShell({ action: 'launch', app: 'lock' }));
+        el.querySelector('#btnGenSuspend').addEventListener('click', () => window.junoPostShell({ action: 'systemAction', kind: 'suspend' }));
+        el.querySelector('#btnGenMonitor').addEventListener('click', () => window.junoPostShell({ action: 'launch', app: 'monitor' }));
+        const btnChkUpd = el.querySelector('#btnCheckUpdates');
+        if (btnChkUpd) {
+          btnChkUpd.addEventListener('click', () => {
+            ui.updateChecking = true;
+            renderSettingsTab();
+            window.junoPostShell({ action: 'checkUpdates', channel: ui.updateInfo.channel || 'stable' });
+          });
+        }
+        const btnAppUpd = el.querySelector('#btnApplyUpdates');
+        if (btnAppUpd) {
+          btnAppUpd.addEventListener('click', () => {
+            window.junoPostShell({ action: 'applyUpdates', channel: ui.updateInfo.channel || 'stable' });
+          });
+        }
+
+        // Two-click inline safety confirmation for Reboot / Shutdown (zero modal clutter)
+        el.querySelectorAll('[data-confirm]').forEach((btn) => {
+          const kind = btn.dataset.confirm;
+          const origLabel = kind === 'reboot' ? 'Reboot' : 'Shutdown';
+          btn.addEventListener('click', () => {
+            if (btn.classList.contains('arming')) {
+              if (powerArmTimer) { clearTimeout(powerArmTimer); powerArmTimer = 0; }
+              window.junoPostShell({ action: 'systemAction', kind });
+              return;
+            }
+            el.querySelectorAll('[data-confirm]').forEach((other) => {
+              other.classList.remove('arming');
+              const sp = other.querySelector('span');
+              if (sp) sp.textContent = other.dataset.confirm === 'reboot' ? 'Reboot' : 'Shutdown';
+            });
+            btn.classList.add('arming');
+            const sp = btn.querySelector('span');
+            if (sp) sp.textContent = 'Confirm?';
+            if (powerArmTimer) clearTimeout(powerArmTimer);
+            powerArmTimer = setTimeout(() => {
+              powerArmTimer = 0;
+              btn.classList.remove('arming');
+              if (sp) sp.textContent = origLabel;
+            }, 3500);
+          });
+        });
+      } else if (ui.settingsTab === 'panel') {
+        const wpOpts = [
+          ['theme', 'Theme'],
+          ['cycle_24h', '24h Cycle'],
+          ['photo', 'Photo'],
+          ['video', 'Video']
+        ];
+        const dockOpts = [['bottom', 'Bottom'], ['top', 'Top'], ['left', 'Left'], ['right', 'Right']];
+        const cycNow = st.wallpaperMode === 'cycle_24h' ? window.junoSample24hCycle() : null;
+        const optDisabled = st.isCompact || !st.refractionEnabled;
+        const disAttr = optDisabled ? ' disabled' : '';
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">Layout</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Panel Orientation</span>
+                </div>
+                ${renderJunoDropdown({
+                  id: 'selOrient',
+                  ariaLabel: 'Panel Orientation',
+                  value: st.orientation,
+                  options: [
+                    ['original', 'Original (Right)'],
+                    ['central', 'Central'],
+                    ['top_center', 'Top Center']
+                  ]
+                })}
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Dock Edge</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Dock Edge">
+                  ${dockOpts.map(([d, lbl]) => `<button type="button" class="juno-seg-opt ${st.dockEdge === d ? 'active' : ''}" data-dock="${d}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Wallpaper</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Background Personalization</span>
+                  <span class="set-row-sub">Preview, Picture, Solid color, Slideshow &amp; Fit</span>
+                </div>
+                <button type="button" class="set-flat-btn" id="btnOpenBgPersonalize"><span>Open</span><i data-icon="chevron-right"></i></button>
+              </div>
+              <div class="set-row-item stack">
+                <div class="set-row-text">
+                  <span class="set-row-title">Wallpaper Mode</span>
+                  ${cycNow ? `<span class="set-row-sub">Live: ${esc(cycNow.dominant.name)} · ${esc(cycNow.dominant.mood)}</span>` : ''}
+                </div>
+                <div class="juno-seg full" role="group" aria-label="Wallpaper Mode">
+                  ${wpOpts.map(([k, lbl]) => `<button type="button" class="juno-seg-opt ${st.wallpaperMode === k ? 'active' : ''}" data-wp="${k}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+              ${st.wallpaperMode === 'cycle_24h' ? '' : (st.wallpaperMode === 'video' ? `
+              <div class="set-row-item">
+                <div class="set-inline-form">
+                  <input type="text" class="set-input" id="inpVideoPath" placeholder="Video path (~/Videos/wall.mp4)" value="${esc(st.videoPath || '')}" />
+                  <button type="button" class="set-flat-btn" id="btnSaveVideo">Set</button>
+                </div>
+              </div>` : `
+              <div class="set-row-item">
+                <div class="set-inline-form">
+                  <input type="text" class="set-input" id="inpPhotoPath" placeholder="Photo path (~/Pictures/wall.jpg)" value="${esc(st.photoPath || '')}" />
+                  <button type="button" class="set-flat-btn" id="btnSavePhoto">Set</button>
+                </div>
+              </div>`)}
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Liquid Glass Optics</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Optical Refraction</span>
+                  <span class="set-row-sub">${st.isCompact ? 'Flat frosted gradients active on Celeron Compact' : 'SDF bevel dispersion &amp; caustic rim'}</span>
+                </div>
+                <button type="button" class="juno-switch ${(!st.isCompact && st.refractionEnabled) ? 'on' : ''}" id="btnOpticsToggle" role="switch" aria-checked="${Boolean(!st.isCompact && st.refractionEnabled)}" aria-label="Toggle Optical Refraction"${st.isCompact ? ' disabled' : ''}></button>
+              </div>
+              <div class="set-row-item stack">
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Strength</span>
+                  <input type="range" class="juno-slider" id="slOptStrength" min="0" max="100" value="${st.refractionStrength}"${disAttr} />
+                  <span class="opt-slider-val" id="valOptStrength">${st.refractionStrength}%</span>
+                </div>
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Prism Fringe</span>
+                  <input type="range" class="juno-slider" id="slOptPrism" min="0" max="100" value="${st.prismFringe}"${disAttr} />
+                  <span class="opt-slider-val" id="valOptPrism">${st.prismFringe}%</span>
+                </div>
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Caustic Rim</span>
+                  <input type="range" class="juno-slider" id="slOptCaustic" min="0" max="100" value="${st.causticRim}"${disAttr} />
+                  <span class="opt-slider-val" id="valOptCaustic">${st.causticRim}%</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        `;
+        window.junoRenderIcons(el);
+        bindJunoDropdown(el, 'selOrient', (val) => {
+          window.junoPostShell({ action: 'updateSettings', patch: { orientation: val } });
+        });
+        el.querySelectorAll('[data-dock]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { dockEdge: b.dataset.dock } });
+        }));
+        el.querySelectorAll('[data-wp]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { wallpaperMode: b.dataset.wp } });
+        }));
+        const btnOpenBg = el.querySelector('#btnOpenBgPersonalize');
+        if (btnOpenBg) {
+          btnOpenBg.addEventListener('click', () => {
+            ui.settingsTab = 'themes';
+            renderSettingsTab();
+          });
+        }
+        const btnSavePhoto = el.querySelector('#btnSavePhoto');
+        if (btnSavePhoto) {
+          btnSavePhoto.addEventListener('click', () => {
+            const v = el.querySelector('#inpPhotoPath').value.trim();
+            window.junoPostShell({ action: 'updateSettings', patch: { photoPath: v, wallpaperMode: v ? 'photo' : 'theme' } });
+          });
+        }
+        const btnSaveVideo = el.querySelector('#btnSaveVideo');
+        if (btnSaveVideo) {
+          btnSaveVideo.addEventListener('click', () => {
+            const v = el.querySelector('#inpVideoPath').value.trim();
+            window.junoPostShell({ action: 'updateSettings', patch: { videoPath: v, wallpaperMode: v ? 'video' : 'theme' } });
+          });
+        }
+        const btnOptTog = el.querySelector('#btnOpticsToggle');
+        if (btnOptTog && !st.isCompact) {
+          btnOptTog.addEventListener('click', () => {
+            st.refractionEnabled = !st.refractionEnabled;
+            renderPanelOptics();
+            window.junoPostShell({ action: 'updateSettings', patch: { refractionEnabled: st.refractionEnabled } });
+          });
+        }
+        const bindOptSlider = (slId, valId, key) => {
+          const sl = el.querySelector(slId);
+          const vl = el.querySelector(valId);
+          if (!sl) return;
+          paintSliderFill(sl);
+          sl.addEventListener('input', (e) => {
+            const v = Number(e.target.value);
+            st[key] = v;
+            if (vl) vl.textContent = `${v}%`;
+            paintSliderFill(e.target);
+            renderPanelOptics();
+          });
+          sl.addEventListener('change', (e) => {
+            const v = Number(e.target.value);
+            st[key] = v;
+            window.junoPostShell({ action: 'updateSettings', patch: { [key]: v } });
+          });
+        };
+        bindOptSlider('#slOptStrength', '#valOptStrength', 'refractionStrength');
+        bindOptSlider('#slOptPrism', '#valOptPrism', 'prismFringe');
+        bindOptSlider('#slOptCaustic', '#valOptCaustic', 'causticRim');
+      } else if (ui.settingsTab === 'themes') {
+        const tCur = window.JUNO_THEMES[st.theme] || window.JUNO_THEMES.sill;
+        const isDyn24 = bg.mode === 'dynamic' && (bg.dynamicStyle === 'cycle_24h' || st.wallpaperMode === 'cycle_24h');
+        const cycPrev = isDyn24 ? window.junoSample24hCycle() : null;
+        let previewStyle = `background: linear-gradient(145deg, ${tCur.a} 0%, ${tCur.b} 56%, ${tCur.c} 100%);`;
+        if (bg.mode === 'solid') {
+          previewStyle = `background: ${esc(bg.solidColor || '#181b4a')};`;
+        } else if ((bg.mode === 'picture' || bg.mode === 'slideshow') && bg.activeImageUrl) {
+          const fc = bg.fitCss || { backgroundSize: 'cover', backgroundRepeat: 'no-repeat', backgroundPosition: 'center center' };
+          previewStyle = `background-color: ${tCur.a}; background-image: url(&quot;${esc(bg.activeImageUrl)}&quot;); background-size: ${esc(fc.backgroundSize)}; background-repeat: ${esc(fc.backgroundRepeat)}; background-position: ${esc(fc.backgroundPosition)};`;
+        } else if (cycPrev) {
+          previewStyle = `background: linear-gradient(145deg, ${cycPrev.bgA} 0%, ${cycPrev.bgB} 56%, ${cycPrev.bgC} 100%);`;
+        }
+
+        const bgModeOpts = [
+          ['dynamic', 'Juno Dynamic'],
+          ['picture', 'Picture'],
+          ['solid', 'Solid color'],
+          ['slideshow', 'Slideshow']
+        ];
+        const fitOpts = [
+          ['fill', 'Fill'],
+          ['fit', 'Fit'],
+          ['stretch', 'Stretch'],
+          ['tile', 'Tile'],
+          ['center', 'Center']
+        ];
+        const intervalOpts = [
+          ['5m', '5 min'],
+          ['15m', '15 min'],
+          ['30m', '30 min'],
+          ['1h', '1 hour'],
+          ['daily', 'Daily']
+        ];
+
+        const swatches = (bg.swatches && bg.swatches.length)
+          ? bg.swatches
+          : window.JUNO_THEME_ORDER.map((k) => ({ name: window.JUNO_THEMES[k].name, hex: window.JUNO_THEMES[k].b }));
+
+        let modeRowsHtml = '';
+        if (bg.mode === 'dynamic') {
+          modeRowsHtml = `
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Dynamic style</span>
+                <span class="set-row-sub">${cycPrev ? `Live: ${esc(cycPrev.dominant.name)} · ${esc(cycPrev.dominant.mood)}` : 'Follows active Juno theme ambient FX'}</span>
+              </div>
+              <div class="juno-seg" role="group" aria-label="Dynamic Style">
+                <button type="button" class="juno-seg-opt ${!isDyn24 ? 'active' : ''}" data-dyn="theme">Theme</button>
+                <button type="button" class="juno-seg-opt ${isDyn24 ? 'active' : ''}" data-dyn="cycle_24h">24h Cycle</button>
+              </div>
+            </div>`;
+        } else if (bg.mode === 'picture') {
+          const recents = Array.isArray(bg.recentImages) ? bg.recentImages.slice(0, 5) : [];
+          const recentStripHtml = recents.length
+            ? `<div class="bg-recent-strip">${recents.map((img) => {
+                const isAct = img.path === bg.picturePath;
+                return `<button type="button" class="bg-thumb-btn ${isAct ? 'active' : ''}" data-recent="${esc(img.path)}" title="${esc(img.name)}" style="background-image:url(&quot;${esc(img.url)}&quot;);"></button>`;
+              }).join('')}</div>`
+            : `<span class="set-row-sub">No recent images yet — choose a photo below</span>`;
+          modeRowsHtml = `
+            <div class="set-row-item stack">
+              <span class="set-row-title">Recent images</span>
+              ${recentStripHtml}
+            </div>
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Choose a photo</span>
+                <span class="set-row-sub">${bg.picturePath ? esc(bg.picturePath.split(/[\\/]/).pop()) : 'PNG, JPG, or WebP from disk'}</span>
+              </div>
+              <button type="button" class="set-outline-btn" id="btnBrowsePhoto"><i data-icon="images"></i><span>Browse photos</span></button>
+            </div>
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Choose a fit for your desktop image</span>
+              </div>
+              ${renderJunoDropdown({ id: 'selBgFit', ariaLabel: 'Desktop image fit', value: bg.fit || 'fill', options: fitOpts })}
+            </div>`;
+        } else if (bg.mode === 'solid') {
+          modeRowsHtml = `
+            <div class="set-row-item stack">
+              <span class="set-row-title">Juno theme swatches</span>
+              <div class="bg-swatch-grid">${swatches.map((sw) => {
+                const isAct = (bg.solidColor || '').toLowerCase() === (sw.hex || '').toLowerCase();
+                return `<button type="button" class="bg-swatch-cell ${isAct ? 'active' : ''}" data-solid="${esc(sw.hex)}" title="${esc(sw.name)} (${esc(sw.hex)})" style="background:${esc(sw.hex)};"></button>`;
+              }).join('')}</div>
+              <div class="set-inline-form">
+                <input type="color" class="bg-color-pick" id="inpSolidPicker" value="${esc(bg.solidColor || '#181b4a')}" aria-label="Custom solid color" />
+                <input type="text" class="set-input" id="inpSolidHex" placeholder="#181b4a" value="${esc(bg.solidColor || '#181b4a')}" maxlength="7" />
+                <button type="button" class="set-flat-btn" id="btnApplySolid">Apply</button>
+              </div>
+            </div>`;
+        } else {
+          const slideSub = bg.slideshowFolder
+            ? `${bg.slideshowFolderName || 'Folder'} · ${bg.slideshowCount || 0} image${bg.slideshowCount === 1 ? '' : 's'}`
+            : 'Choose a folder of photos';
+          modeRowsHtml = `
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Choose a picture album</span>
+                <span class="set-row-sub">${esc(slideSub)}</span>
+              </div>
+              <span style="display:inline-flex;align-items:center;gap:5px;">
+                ${bg.slideshowCount > 1 ? '<button type="button" class="set-flat-btn" id="btnSlideNext" title="Next image">Next</button>' : ''}
+                <button type="button" class="set-outline-btn" id="btnBrowseFolder"><i data-icon="folder"></i><span>Browse folder</span></button>
+              </span>
+            </div>
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Change picture every</span>
+              </div>
+              ${renderJunoDropdown({ id: 'selSlideInterval', ariaLabel: 'Slideshow interval', value: bg.slideshowInterval || '15m', options: intervalOpts })}
+            </div>
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Shuffle picture order</span>
+              </div>
+              <button type="button" class="juno-switch ${bg.slideshowShuffle ? 'on' : ''}" id="swSlideShuffle" role="switch" aria-checked="${Boolean(bg.slideshowShuffle)}" aria-label="Toggle Slideshow Shuffle"></button>
+            </div>
+            <div class="set-row-item">
+              <div class="set-row-text">
+                <span class="set-row-title">Choose a fit for your desktop image</span>
+              </div>
+              ${renderJunoDropdown({ id: 'selBgFit', ariaLabel: 'Desktop image fit', value: bg.fit || 'fill', options: fitOpts })}
+            </div>`;
+        }
+
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">Background</div>
+            <div class="bg-preview-wrap">
+              <div class="bg-preview-frame" id="bgLivePreview" aria-label="Live Desktop Mini-Preview">
+                <div class="bg-preview-canvas" style="${previewStyle}"></div>
+                <div class="bg-preview-win" aria-hidden="true">
+                  <div class="bg-preview-line"></div>
+                  <div class="bg-preview-line short"></div>
+                  <div class="bg-preview-line"></div>
+                  <div class="bg-preview-accent"></div>
+                </div>
+                <div class="bg-preview-dock" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Personalize your background</span>
+                  <span class="set-row-sub">Applies live to desktop &amp; glass optics</span>
+                </div>
+                ${renderJunoDropdown({ id: 'selBgMode', ariaLabel: 'Personalize your background', value: bg.mode || 'dynamic', options: bgModeOpts })}
+              </div>
+              ${modeRowsHtml}
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Official Juno Themes</div>
+            <div class="set-group">
+              <div class="set-hairline-grid">${window.JUNO_THEME_ORDER.map((k) => {
+                const t = window.JUNO_THEMES[k];
+                const isAct = st.theme === k && !isDyn24;
+                return `<button type="button" class="set-grid-cell ${isAct ? 'active' : ''}" data-t="${k}">
+                  <span class="swatch" style="background:linear-gradient(135deg,${t.b},${t.accent});"></span>
+                  <span>${t.name}</span>
+                  ${isAct ? '<span class="set-grid-dot" aria-hidden="true"></span>' : ''}
+                </button>`;
+              }).join('')}</div>
+            </div>
+          </section>`;
+        window.junoRenderIcons(el);
+
+        bindJunoDropdown(el, 'selBgMode', (val) => {
+          bg.mode = val;
+          window.junoPostShell({ action: 'updateBackground', patch: { mode: val } });
+          renderSettingsTab();
+        });
+        bindJunoDropdown(el, 'selBgFit', (val) => {
+          bg.fit = val;
+          window.junoPostShell({ action: 'updateBackground', patch: { fit: val } });
+        });
+        bindJunoDropdown(el, 'selSlideInterval', (val) => {
+          bg.slideshowInterval = val;
+          window.junoPostShell({ action: 'updateBackground', patch: { slideshowInterval: val } });
+        });
+
+        el.querySelectorAll('[data-dyn]').forEach((b) => b.addEventListener('click', () => {
+          const dyn = b.dataset.dyn;
+          bg.dynamicStyle = dyn;
+          window.junoPostShell({ action: 'updateBackground', patch: { mode: 'dynamic', dynamicStyle: dyn } });
+        }));
+        el.querySelectorAll('[data-recent]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateBackground', patch: { mode: 'picture', picturePath: b.dataset.recent } });
+        }));
+        const btnBrowsePhoto = el.querySelector('#btnBrowsePhoto');
+        if (btnBrowsePhoto) {
+          btnBrowsePhoto.addEventListener('click', () => window.junoPostShell({ action: 'browseBackgroundPhoto' }));
+        }
+        const btnBrowseFolder = el.querySelector('#btnBrowseFolder');
+        if (btnBrowseFolder) {
+          btnBrowseFolder.addEventListener('click', () => window.junoPostShell({ action: 'browseBackgroundFolder' }));
+        }
+        const btnSlideNext = el.querySelector('#btnSlideNext');
+        if (btnSlideNext) {
+          btnSlideNext.addEventListener('click', () => window.junoPostShell({ action: 'nextSlideshowImage' }));
+        }
+        const swShuffle = el.querySelector('#swSlideShuffle');
+        if (swShuffle) {
+          swShuffle.addEventListener('click', () => {
+            bg.slideshowShuffle = !bg.slideshowShuffle;
+            window.junoPostShell({ action: 'updateBackground', patch: { slideshowShuffle: bg.slideshowShuffle } });
+          });
+        }
+        el.querySelectorAll('[data-solid]').forEach((b) => b.addEventListener('click', () => {
+          bg.solidColor = b.dataset.solid;
+          window.junoPostShell({ action: 'updateBackground', patch: { mode: 'solid', solidColor: b.dataset.solid } });
+        }));
+        const solidPicker = el.querySelector('#inpSolidPicker');
+        const solidHex = el.querySelector('#inpSolidHex');
+        const btnApplySolid = el.querySelector('#btnApplySolid');
+        if (solidPicker) {
+          solidPicker.addEventListener('input', (e) => {
+            if (solidHex) solidHex.value = e.target.value;
+          });
+          solidPicker.addEventListener('change', (e) => {
+            window.junoPostShell({ action: 'updateBackground', patch: { mode: 'solid', solidColor: e.target.value } });
+          });
+        }
+        if (btnApplySolid && solidHex) {
+          btnApplySolid.addEventListener('click', () => {
+            window.junoPostShell({ action: 'updateBackground', patch: { mode: 'solid', solidColor: solidHex.value.trim() } });
+          });
+        }
+
+        el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => {
+          const patch = { theme: b.dataset.t };
+          if (st.wallpaperMode === 'cycle_24h') patch.wallpaperMode = 'theme';
+          window.junoPostShell({ action: 'updateSettings', patch });
+          if (bg.mode === 'dynamic' && bg.dynamicStyle === 'cycle_24h') {
+            window.junoPostShell({ action: 'updateBackground', patch: { mode: 'dynamic', dynamicStyle: 'theme' } });
+          }
+        }));
+      } else if (ui.settingsTab === 'boot') {
+        const tensions = [['subtle', 'Subtle'], ['snappy', 'Snappy'], ['deep', 'Deep']];
+        const energies = [['calm', 'Calm'], ['liquid', 'Liquid'], ['surge', 'Surge']];
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">Identity &amp; Landing</div>
+            <div class="set-group">
+              <div class="set-row-item stack">
+                <div class="set-row-text">
+                  <span class="set-row-title">Owner Display Name</span>
+                  <span class="set-row-sub">Greeting in ~/.config/juno/boot.toml</span>
+                </div>
+                <div class="set-inline-form">
+                  <input type="text" class="set-input" id="inpOwnerName" placeholder="Owner name for typing greeting" value="${esc(st.ownerDisplayName || '')}" />
+                  <button type="button" class="set-flat-btn" id="btnSaveOwner">Save</button>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Landing Theme</span>
+                </div>
+                ${renderJunoDropdown({
+                  id: 'selBootLanding',
+                  ariaLabel: 'Final Landing Boot Theme',
+                  value: st.finalLandingTheme,
+                  options: window.JUNO_THEME_ORDER.map((k) => [k, window.JUNO_THEMES[k].name])
+                })}
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Boot Sequence</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Slingshot Tension</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Slingshot Tension">
+                  ${tensions.map(([k, lbl]) => `<button type="button" class="juno-seg-opt ${st.slingshotTension === k ? 'active' : ''}" data-ten="${k}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Wave Energy</span>
+                </div>
+                <div class="juno-seg" role="group" aria-label="Wave Energy">
+                  ${energies.map(([k, lbl]) => `<button type="button" class="juno-seg-opt ${st.waveEnergy === k ? 'active' : ''}" data-eng="${k}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+              <div class="set-action-bar cols-2">
+                <button type="button" class="set-action-btn" id="btnPreview690"><i data-icon="play"></i><span>Preview 6.90s Boot</span></button>
+                <button type="button" class="set-action-btn" id="btnTestLock"><i data-icon="lock"></i><span>Lock Screen</span></button>
+              </div>
+            </div>
+          </section>
+        `;
+        window.junoRenderIcons(el);
+        el.querySelector('#btnSaveOwner').addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { ownerDisplayName: el.querySelector('#inpOwnerName').value.trim() } });
+        });
+        bindJunoDropdown(el, 'selBootLanding', (val) => {
+          window.junoPostShell({ action: 'updateSettings', patch: { finalLandingTheme: val } });
+        });
+        el.querySelectorAll('[data-ten]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { slingshotTension: b.dataset.ten } });
+        }));
+        el.querySelectorAll('[data-eng]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'updateSettings', patch: { waveEnergy: b.dataset.eng } });
+        }));
+        el.querySelector('#btnPreview690').addEventListener('click', () => window.junoPostShell({ action: 'launch', app: 'boot_preview' }));
+        el.querySelector('#btnTestLock').addEventListener('click', () => window.junoPostShell({ action: 'launch', app: 'lock' }));
+      } else {
+        const studios = [
+          ['chat', 'message-circle', 'Juno Chat'],
+          ['word', 'file-text', 'Juno Word'],
+          ['slides', 'presentation', 'Juno Slides'],
+          ['gallery', 'images', 'Juno Gallery'],
+          ['storyboard', 'book-open', 'Storyboard'],
+          ['piano', 'music', 'Piano Studio'],
+          ['devifer', 'code', 'Devifer'],
+          ['settings', 'settings', 'Juno Settings']
+        ];
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">Juno Suite &amp; Workbench</div>
+            <div class="set-group">
+              <div class="set-hairline-grid">${studios.map(([app, ic, lbl]) => `
+                <button type="button" class="set-grid-cell" data-app="${app}"><i data-icon="${ic}"></i><span>${lbl}</span></button>
+              `).join('')}</div>
+            </div>
+          </section>`;
+        window.junoRenderIcons(el);
+        el.querySelectorAll('[data-app]').forEach((b) => b.addEventListener('click', () => {
+          window.junoPostShell({ action: 'launch', app: b.dataset.app });
+        }));
+      }
+    }
+
+    function renderTakeover() {
+      const list = document.getElementById('takeoverList');
+      list.innerHTML = '';
+      (st.bootNotes || []).forEach((n) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'note-card';
+        const nt = document.createElement('div');
+        nt.className = 'note-title';
+        nt.textContent = `${n.title} · ${n.project_id}`;
+        const nb = document.createElement('div');
+        nb.className = 'note-body';
+        nb.textContent = n.body || '';
+        b.appendChild(nt);
+        b.appendChild(nb);
+        b.addEventListener('click', () => {
+          ui.takeoverDismissed = true;
+          window.junoPostShell({ action: 'launch', app: 'devifer', arg: n.project_id });
+        });
+        list.appendChild(b);
+      });
+    }
+
+    window.__junoSyncState = function (payload) {
+      const next = (payload && payload.state) || {};
+      const nextBg = (payload && payload.background) || null;
+      const tel = (payload && payload.telemetry) || {};
+      st = Object.assign({}, st, next);
+      if (nextBg) bg = Object.assign({}, bg, nextBg);
+      if (typeof tel.batteryPct === 'number') ui.batteryPct = tel.batteryPct;
+      if (typeof tel.charging === 'boolean') ui.charging = tel.charging;
+      if (typeof tel.hasBattery === 'boolean') ui.hasBattery = tel.hasBattery;
+      if (typeof tel.volume === 'number') ui.volume = tel.volume;
+      if (typeof tel.muted === 'boolean') ui.muted = tel.muted;
+      if (typeof tel.wifi === 'boolean') ui.wifi = tel.wifi;
+      if (payload && typeof payload.gameMode === 'boolean') ui.gameMode = payload.gameMode;
+      if (payload && payload.updateInfo && typeof payload.updateInfo === 'object') {
+        ui.updateInfo = Object.assign({}, ui.updateInfo, payload.updateInfo);
+      }
+      if (payload && typeof payload.updateChecking === 'boolean') {
+        ui.updateChecking = payload.updateChecking;
+      }
+      if (payload && Array.isArray(payload.alarms)) ui.alarms = payload.alarms;
+
+      const nextSettingsSig = computeSettingsSig();
+      const nextAlarmsSig = JSON.stringify(ui.alarms);
+      const settingsChanged = nextSettingsSig !== ui.lastSettingsSig;
+      const alarmsChanged = nextAlarmsSig !== ui.lastAlarmsSig;
+      ui.lastSettingsSig = nextSettingsSig;
+      ui.lastAlarmsSig = nextAlarmsSig;
+
+      if (st.wallpaperMode === 'cycle_24h') {
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+      } else {
+        window.junoApplyTheme(st.theme);
+      }
+      if (payload && payload.optics) {
+        cpOpticsPayload = payload.optics;
+      }
+      applyOrientationClass(st.orientation);
+      document.body.classList.toggle('edition-celeron', Boolean(st.isCompact));
+      document.body.classList.toggle('waves-paused', !st.liveWaves);
+      updateDates();
+
+      // Patch only live numeric/toggle nodes so 12s telemetry polls never wipe focused inputs or active slider drags
+      patchLiveNodes();
+      syncTimerBadges();
+      scheduleReminderRefresh();
+      renderPanelOptics();
+
+      const hubBody = document.getElementById('gHubBody');
+      if (hubBody && hubBody.children.length === 0) {
+        renderHub();
+      } else if (alarmsChanged && ui.hub === 'clock' && ui.clockMode === 'alarm') {
+        const listWrap = document.getElementById('alarmListWrap');
+        if (listWrap) {
+          listWrap.innerHTML = renderAlarmRowsHtml();
+          bindAlarmRowActions(listWrap);
+        }
+        const alarmTabBtn = document.querySelector('.clock-sub-btn[data-cmode="alarm"]');
+        if (alarmTabBtn) alarmTabBtn.textContent = `Alarms (${ui.alarms.length})`;
+      }
+
+      if (ui.view === 'settings' && settingsChanged && !isEditingInput()) {
+        renderSettingsTab();
+      }
+
+      if (!ui.takeoverDismissed && st.bootNotesTakeover && st.bootNotes && st.bootNotes.length > 0 && ui.view === 'main') {
+        renderTakeover();
+        switchView('takeover');
+      }
+    };
+
+    // Capture-phase interaction guard: notifies shell host when pointerdown lands inside
+    // #controlPanel or #junoDropdownPortal so transient WebKit/layer-shell is-active blips
+    // during dropdown or Settings interactions NEVER dismiss the Command Panel; clicking
+    // the transparent shadow gutter outside #controlPanel cleanly hides the panel.
+    window.addEventListener('pointerdown', (e) => {
+      const t = e.target;
+      const insideCard = Boolean(t && t.closest && (t.closest('#controlPanel') || t.closest('#junoDropdownPortal')));
+      if (insideCard) {
+        window.junoPostShell({ action: 'panelInteract' });
+      } else if (!closeOpenDropdowns()) {
+        window.junoPostShell({ action: 'hidePanel' });
+      }
+    }, true);
+
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('juno-slider')) {
+        ui.draggingSlider = true;
+      }
+    });
+    window.addEventListener('pointerup', () => { ui.draggingSlider = false; });
+    window.addEventListener('pointercancel', () => { ui.draggingSlider = false; });
+    window.addEventListener('blur', () => { ui.draggingSlider = false; });
+
+    // Header actions
+    document.getElementById('btnCpSettings').addEventListener('click', () => {
+      switchView(ui.view === 'settings' ? 'main' : 'settings');
+    });
+    document.getElementById('btnCpShot').addEventListener('click', () => {
+      window.junoPostShell({ action: 'systemAction', kind: 'screenshot' });
+    });
+    document.getElementById('btnCpLock').addEventListener('click', () => {
+      window.junoPostShell({ action: 'launch', app: 'lock' });
+    });
+    document.getElementById('btnCpBoot').addEventListener('click', () => {
+      window.junoPostShell({ action: 'launch', app: 'boot_preview' });
+    });
+
+    // Alert banner Dismiss / Snooze 5m
+    document.getElementById('btnAlertDismiss').addEventListener('click', () => {
+      if (ui.activeAlert && ui.activeAlert.kind === 'alarm' && ui.activeAlert.alarmId) {
+        window.junoPostShell({ action: 'dismissAlarm', id: ui.activeAlert.alarmId });
+      }
+      hideAlertBanner();
+    });
+    document.getElementById('btnAlertSnooze').addEventListener('click', () => {
+      if (ui.activeAlert && ui.activeAlert.kind === 'alarm' && ui.activeAlert.alarmId) {
+        window.junoPostShell({ action: 'snoozeAlarm', id: ui.activeAlert.alarmId, minutes: 5 });
+      }
+      hideAlertBanner();
+    });
+
+    // Quick connectivity pill + Celeron tiles
+    document.getElementById('gBtnWifi').addEventListener('click', () => {
+      ui.wifi = !ui.wifi;
+      window.junoPostShell({ action: 'systemAction', kind: 'wifi', value: ui.wifi });
+      syncControlsUI();
+    });
+    document.getElementById('cBtnWifi').addEventListener('click', () => document.getElementById('gBtnWifi').click());
+
+    document.getElementById('gBtnVol').addEventListener('click', () => {
+      ui.muted = !ui.muted;
+      window.junoPostShell({ action: 'systemAction', kind: 'mute', value: ui.muted });
+      syncControlsUI();
+    });
+    document.getElementById('gBtnBt').addEventListener('click', () => {
+      ui.bt = !ui.bt;
+      window.junoPostShell({ action: 'systemAction', kind: 'bluetooth', value: ui.bt });
+      syncControlsUI();
+    });
+    document.getElementById('cBtnBt').addEventListener('click', () => document.getElementById('gBtnBt').click());
+
+    document.getElementById('gBtnNl').addEventListener('click', () => {
+      st.nightLight = !st.nightLight;
+      window.junoPostShell({ action: 'systemAction', kind: 'nightLight', value: st.nightLight });
+      syncControlsUI();
+    });
+    document.getElementById('cBtnNl').addEventListener('click', () => document.getElementById('gBtnNl').click());
+
+    document.getElementById('cBtnGeneral').addEventListener('click', () => {
+      ui.settingsTab = 'general';
+      switchView('settings');
+    });
+    const cBtnGmEl = document.getElementById('cBtnGameMode');
+    if (cBtnGmEl) {
+      cBtnGmEl.addEventListener('click', () => {
+        ui.gameMode = !ui.gameMode;
+        window.junoPostShell({ action: 'systemAction', kind: 'gameMode', value: ui.gameMode });
+        patchLiveNodes();
+      });
+    }
+
+    // Clicking Battery ring opens Power Management under Settings -> General
+    document.getElementById('gTilePower').addEventListener('click', () => {
+      ui.settingsTab = 'general';
+      switchView('settings');
+    });
+
+    document.getElementById('gDateTiles').addEventListener('click', () => {
+      buildCalendar();
+      const calEl = document.getElementById('cpHeroCalView');
+      const defEl = document.getElementById('cpHeroDefaultView');
+      const openCal = calEl.classList.contains('hidden');
+      calEl.classList.toggle('hidden', !openCal);
+      defEl.classList.toggle('hidden', openCal);
+    });
+
+    document.getElementById('cSliderBright').addEventListener('input', (e) => {
+      ui.brightness = Number(e.target.value);
+      paintSliderFill(e.target);
+      window.junoPostShell({ action: 'systemAction', kind: 'brightness', value: ui.brightness });
+    });
+    document.getElementById('cSliderVol').addEventListener('input', (e) => {
+      ui.volume = Number(e.target.value);
+      paintSliderFill(e.target);
+      window.junoPostShell({ action: 'systemAction', kind: 'volume', value: ui.volume });
+    });
+
+    // Hub tabs + sliding pill indicator + Calendar flip
+    document.querySelectorAll('.g-hub-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const next = tab.dataset.ghub;
+        if (next === 'calendar') {
+          buildCalendar();
+          const calEl = document.getElementById('cpHeroCalView');
+          const defEl = document.getElementById('cpHeroDefaultView');
+          if (ui.hub === 'calendar' && !calEl.classList.contains('hidden')) {
+            calEl.classList.add('hidden');
+            defEl.classList.remove('hidden');
+          } else {
+            defEl.classList.add('hidden');
+            calEl.classList.remove('hidden');
+          }
+        } else {
+          document.getElementById('cpHeroCalView').classList.add('hidden');
+          document.getElementById('cpHeroDefaultView').classList.remove('hidden');
+        }
+        ui.hub = next;
+        const idxMap = { controls: 0, tasks: 1, clock: 2, calendar: 3 };
+        const tabsEl = document.getElementById('gHubTabs');
+        if (tabsEl) tabsEl.style.setProperty('--tab-idx', String(idxMap[next] ?? 0));
+        document.querySelectorAll('.g-hub-tab').forEach((b) => b.classList.toggle('active', b === tab));
+        renderHub();
+        const hb = document.getElementById('gHubBody');
+        hb.classList.remove('pane-swap');
+        void hb.offsetWidth;
+        hb.classList.add('pane-swap');
+      });
+    });
+    document.getElementById('gBtnCalClose').addEventListener('click', () => {
+      document.getElementById('cpHeroCalView').classList.add('hidden');
+      document.getElementById('cpHeroDefaultView').classList.remove('hidden');
+    });
+
+    document.getElementById('btnFocusBack').addEventListener('click', () => switchView('main'));
+    document.querySelectorAll('.focus-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chosen = btn.dataset.focus;
+        ui.focus = ui.focus === chosen ? null : chosen;
+        document.querySelectorAll('.focus-opt').forEach((b) => b.classList.toggle('active', b.dataset.focus === ui.focus));
+        syncControlsUI(true);
+      });
+    });
+
+    document.getElementById('btnSetBack').addEventListener('click', () => switchView('main'));
+    document.querySelectorAll('.set-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ui.settingsTab = btn.dataset.stab;
+        renderSettingsTab();
+        const sc = document.getElementById('setScroll');
+        sc.classList.remove('pane-swap');
+        void sc.offsetWidth;
+        sc.classList.add('pane-swap');
+      });
+    });
+
+    document.getElementById('btnDismissTakeover').addEventListener('click', () => {
+      ui.takeoverDismissed = true;
+      switchView('main');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (closeOpenDropdowns()) {
+          e.preventDefault();
+          return;
+        }
+        if (ui.view !== 'main') switchView('main');
+        else window.junoPostShell({ action: 'hidePanel' });
+      }
+    });
+
+    window.junoApplyTheme('sill');
+    applyOrientationClass('original');
+    updateDates();
+    syncTimerBadges();
+    syncControlsUI();
+    window.junoPostShell({ action: 'ready' });
+  </script>
+</body>
+</html>

@@ -4,19 +4,21 @@
 //! - `jn /dev git`        Local code projects, active git branches, and GitHub remote URLs
 //! - `jn /apg`            Installed/configured AI APIs & local Ollama (SECRET KEYS REDACTED)
 //! - `jn /devifer [id]`   Launch the Devifer 3-pane code-project workbench
+//! - `jn /game <subcmd>`  Juno Game Mode (`on`, `off`, `status`, `run <cmd...>`)
+//! - `jn /update <subcmd>` Juno Cloud Updates (`check`, `apply`, `status`, `rollback`)
 //! - `jn ? [filter]`      `? Guide` & filter-as-you-type Auto-Search
 //! - `jn` (interactive)   Lightweight Terminal REPL with rounded pill progress bar & search
 //!
 //! Security guardrail: `jn /apg` probes env var names for presence only and ALWAYS
 //! redacts secret values via `juno_config::redact_secret`. Raw secrets are never printed.
 
-use juno_config::{expand_tilde, redact_secret, CommandsConfig};
+use juno_config::{expand_tilde, redact_secret, CommandsConfig, HardwareProfile};
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,21 +235,166 @@ fn run_apg(cfg: &CommandsConfig) {
     }
 }
 
+fn parse_hardware_profile_env(raw: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let s = line.trim();
+        if s.is_empty() || s.starts_with('#') {
+            continue;
+        }
+        let s = s.strip_prefix("export ").unwrap_or(s).trim();
+        if let Some((k, v)) = s.split_once('=') {
+            let key = k.trim();
+            let val = v.trim().trim_matches('"').trim_matches('\'');
+            if !key.is_empty() {
+                out.push((key.to_string(), val.to_string()));
+            }
+        }
+    }
+    out
+}
+
+fn load_runtime_hardware_env() -> Vec<(String, String)> {
+    let mut candidates = Vec::new();
+    if let Ok(rt) = env::var("XDG_RUNTIME_DIR") {
+        let rt_trim = rt.trim();
+        if !rt_trim.is_empty() {
+            candidates.push(PathBuf::from(rt_trim).join("juno").join("hardware-profile.env"));
+        }
+    }
+    if let Ok(uid_raw) = env::var("UID") {
+        if !uid_raw.trim().is_empty() {
+            candidates.push(
+                PathBuf::from(format!("/run/user/{}", uid_raw.trim()))
+                    .join("juno")
+                    .join("hardware-profile.env"),
+            );
+        }
+    }
+    if let Ok(entries) = fs::read_dir("/run/user") {
+        for entry in entries.flatten() {
+            let p = entry.path().join("juno").join("hardware-profile.env");
+            if p.is_file() && !candidates.contains(&p) {
+                candidates.push(p);
+            }
+        }
+    }
+    candidates.push(PathBuf::from("/etc/juno/hardware-profile.env"));
+
+    for cand in candidates {
+        if let Ok(contents) = fs::read_to_string(&cand) {
+            let parsed = parse_hardware_profile_env(&contents);
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn resolve_devifer_child_env(hw_profile: &str, bin_name: &str) -> Vec<(String, String)> {
+    let prof = hw_profile.trim().to_ascii_lowercase();
+    let is_rust_gtk = bin_name == "devifer" || bin_name == "devifer-rust-gtk";
+    let mut vars = vec![("GTK_A11Y".to_string(), "none".to_string())];
+    if prof == "virtualbox" {
+        vars.push(("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string()));
+        vars.push((
+            "GSK_RENDERER".to_string(),
+            if is_rust_gtk { "cairo" } else { "ngl" }.to_string(),
+        ));
+    } else {
+        vars.push(("GSK_RENDERER".to_string(), "ngl".to_string()));
+    }
+    vars
+}
+
 fn run_devifer(project_id: Option<&str>) {
-    let mut cmd = Command::new("devifer");
-    if let Some(pid) = project_id {
-        cmd.arg("--project").arg(pid);
-    }
-    match cmd.spawn() {
-        Ok(_) => {
+    let hw_env = load_runtime_hardware_env();
+    let detected_prof = hw_env
+        .iter()
+        .find(|(k, _)| k == "JUNO_HARDWARE_PROFILE")
+        .map(|(_, v)| v.clone())
+        .or_else(|| env::var("JUNO_HARDWARE_PROFILE").ok())
+        .unwrap_or_else(|| {
+            let hp = HardwareProfile::load_or_default();
+            if hp.is_virtualbox() {
+                "virtualbox".to_string()
+            } else if hp.is_celeron() {
+                "celeron_compact".to_string()
+            } else {
+                "full_victus".to_string()
+            }
+        });
+
+    for bin in ["juno-devifer", "devifer"] {
+        let mut cmd = Command::new(bin);
+        if let Some(pid) = project_id {
+            cmd.arg("--project").arg(pid);
+        }
+        cmd.env_remove("LD_PRELOAD");
+        if env::var("GSK_RENDERER").ok().as_deref() == Some("gl") {
+            cmd.env_remove("GSK_RENDERER");
+        }
+        for (k, v) in &hw_env {
+            cmd.env(k, v);
+        }
+        for (k, v) in resolve_devifer_child_env(&detected_prof, bin) {
+            cmd.env(k, v);
+        }
+        // Detach stdio so GTK/WebKit warnings never corrupt the interactive terminal prompt
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if cmd.spawn().is_ok() {
             println!("Launched Devifer workbench.");
-        }
-        Err(err) => {
-            eprintln!("Could not launch 'devifer': {err}");
-            eprintln!("Ensure /usr/local/bin/devifer is installed via shell-rust/build-in-vm.sh.");
-            std::process::exit(1);
+            return;
         }
     }
+    eprintln!("Could not launch 'juno-devifer' or 'devifer'.");
+    eprintln!("Ensure Phase 4 setup (juno-shell-ui/setup-in-vm.sh) or shell-rust/build-in-vm.sh was run.");
+    std::process::exit(1);
+}
+
+fn run_game_mode(sub_args: &[String]) -> bool {
+    let forwarded: Vec<String> = if sub_args.is_empty() {
+        vec!["status".to_string()]
+    } else {
+        sub_args.to_vec()
+    };
+
+    for bin in ["/usr/local/bin/juno-game-mode", "juno-game-mode"] {
+        let mut cmd = Command::new(bin);
+        cmd.args(&forwarded);
+        cmd.env_remove("LD_PRELOAD");
+        match cmd.status() {
+            Ok(status) => return status.success(),
+            Err(_) => continue,
+        }
+    }
+    eprintln!("Could not execute 'juno-game-mode'.");
+    eprintln!("Ensure juno-shell-ui/setup-in-vm.sh has installed /usr/local/bin/juno-game-mode.");
+    false
+}
+
+fn run_cloud_update(sub_args: &[String]) -> bool {
+    let forwarded: Vec<String> = if sub_args.is_empty() {
+        vec!["status".to_string()]
+    } else {
+        sub_args.to_vec()
+    };
+
+    for bin in ["/usr/local/bin/juno-update", "juno-update"] {
+        let mut cmd = Command::new(bin);
+        cmd.args(&forwarded);
+        cmd.env_remove("LD_PRELOAD");
+        match cmd.status() {
+            Ok(status) => return status.success(),
+            Err(_) => continue,
+        }
+    }
+    eprintln!("Could not execute 'juno-update'.");
+    eprintln!("Ensure juno-shell-ui/setup-in-vm.sh has installed /usr/local/bin/juno-update.");
+    false
 }
 
 fn print_guide(cfg: &CommandsConfig, filter: &str) {
@@ -309,6 +456,8 @@ fn dispatch_command(cfg: &CommandsConfig, args: &[String]) -> bool {
             run_devifer(args.get(1).map(String::as_str));
             true
         }
+        "/game" => run_game_mode(&args[1..]),
+        "/update" => run_cloud_update(&args[1..]),
         _ => {
             let full = format!("{} {}", cfg.namespace.prefix, args.join(" "));
             if let Some(custom) = cfg.commands.iter().find(|c| {
@@ -398,5 +547,43 @@ mod tests {
         let ai_hits = cfg.search_commands("redacted");
         assert_eq!(ai_hits.len(), 1);
         assert_eq!(ai_hits[0].trigger, "jn /apg");
+        let gm_hits = cfg.search_commands("Game Mode");
+        assert_eq!(gm_hits.len(), 4);
+        assert!(gm_hits.iter().any(|c| c.trigger == "jn /game on"));
+        assert!(gm_hits.iter().any(|c| c.trigger == "jn /game off"));
+        assert!(gm_hits.iter().any(|c| c.trigger == "jn /game status"));
+        assert!(gm_hits.iter().any(|c| c.trigger == "jn /game run"));
+        let upd_hits = cfg.search_commands("System Updates");
+        assert_eq!(upd_hits.len(), 4);
+        assert!(upd_hits.iter().any(|c| c.trigger == "jn /update check"));
+        assert!(upd_hits.iter().any(|c| c.trigger == "jn /update apply"));
+        assert!(upd_hits.iter().any(|c| c.trigger == "jn /update status"));
+        assert!(upd_hits.iter().any(|c| c.trigger == "jn /update rollback"));
+    }
+
+    #[test]
+    fn parses_hardware_env_and_resolves_ngl_or_cairo_renderer() {
+        let parsed = parse_hardware_profile_env(
+            "# comment\nJUNO_HARDWARE_PROFILE=\"virtualbox\"\nexport JUNO_EDITION='auto'\n",
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                ("JUNO_HARDWARE_PROFILE".to_string(), "virtualbox".to_string()),
+                ("JUNO_EDITION".to_string(), "auto".to_string()),
+            ]
+        );
+
+        let vb_rust = resolve_devifer_child_env("virtualbox", "devifer");
+        assert!(vb_rust.contains(&("GTK_A11Y".to_string(), "none".to_string())));
+        assert!(vb_rust.contains(&("LIBGL_ALWAYS_SOFTWARE".to_string(), "1".to_string())));
+        assert!(vb_rust.contains(&("GSK_RENDERER".to_string(), "cairo".to_string())));
+
+        let vb_webkit = resolve_devifer_child_env("virtualbox", "juno-devifer");
+        assert!(vb_webkit.contains(&("GSK_RENDERER".to_string(), "ngl".to_string())));
+
+        let native = resolve_devifer_child_env("full_victus", "devifer");
+        assert!(native.contains(&("GTK_A11Y".to_string(), "none".to_string())));
+        assert!(native.contains(&("GSK_RENDERER".to_string(), "ngl".to_string())));
     }
 }

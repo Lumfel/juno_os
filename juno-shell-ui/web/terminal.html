@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terminal</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    :root {
+      --term-bg-solid: #121c2c;
+      --term-surface: linear-gradient(175deg, #162236 0%, #121c2c 62%, #0f1826 100%);
+      --term-ink: #eef3ff;
+      --term-muted: rgba(226, 236, 255, 0.56);
+      --term-prompt-col: #7fc0ff;
+      --term-wave-stroke: rgba(127, 192, 255, 0.14);
+      --term-pill-bg: rgba(255, 255, 255, 0.05);
+      --term-pill-border: rgba(255, 255, 255, 0.14);
+      --term-drawer-bg: rgba(0, 0, 0, 0.34);
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--term-bg-solid) !important;
+      color: var(--term-ink);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      background: var(--term-surface) !important;
+    }
+
+    .term-shell {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* One-shot subtle liquid opening wash matching prototype `winWaveSweep` (0% idle CPU after 880ms) */
+    @keyframes termOpenWash {
+      0%   { opacity: 0; transform: translateY(104%) scaleY(0.86); }
+      28%  { opacity: 0.30; transform: translateY(24%) scaleY(1.02); }
+      100% { opacity: 0; transform: translateY(-108%) scaleY(0.92); }
+    }
+    .term-open-wash {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 72%);
+      animation: termOpenWash 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Ultra-subtle prototype background hairline wave contours + bird silhouettes */
+    .term-ambient-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .term-viewport {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      min-height: 0;
+      padding: 14px 22px 34px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--term-ink);
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+      outline: none;
+    }
+
+    .term-viewport::-webkit-scrollbar { width: 5px; }
+    .term-viewport::-webkit-scrollbar-track { background: transparent; }
+    .term-viewport::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
+
+    .t-row {
+      white-space: pre;
+      min-height: 1.65em;
+    }
+
+    .term-cursor {
+      display: inline-block;
+      background: var(--term-prompt-col);
+      color: var(--term-bg-solid);
+      border-radius: 2px;
+      min-width: 0.58em;
+    }
+
+    .term-viewport:not(:focus) .term-cursor {
+      background: transparent;
+      color: inherit;
+      outline: 1px solid var(--term-prompt-col);
+      outline-offset: -1px;
+    }
+
+    /* Minimal floating `? Guide` pill tucked cleanly at bottom-right (prototype 2px 8px, 10.5px, 0.8px hairline) */
+    #btnGuide {
+      position: absolute;
+      right: 20px;
+      bottom: 14px;
+      z-index: 4;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 0.8px solid var(--term-pill-border);
+      background: var(--term-pill-bg);
+      color: var(--term-muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+    }
+    #btnGuide:hover,
+    #btnGuide.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--term-ink);
+    }
+
+    @keyframes guideSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Collapsible ? Guide & Command Auto-Search Overlay (prototype `.term-suggest-box`) */
+    .guide-drawer {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      bottom: 44px;
+      z-index: 5;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px;
+      border-radius: 10px;
+      border: 0.8px solid var(--term-pill-border);
+      background: var(--term-drawer-bg);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+      max-height: 210px;
+    }
+    .guide-drawer.open {
+      display: flex;
+      animation: guideSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .guide-search-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 0.8px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--term-muted);
+    }
+
+    .guide-search-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 12px;
+      color: var(--term-ink);
+    }
+    .guide-search-input::placeholder { color: var(--term-muted); }
+
+    .guide-hint {
+      font-size: 10px;
+      color: var(--term-muted);
+      white-space: nowrap;
+    }
+
+    .guide-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow-y: auto;
+      max-height: 148px;
+    }
+
+    .guide-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 120ms ease-out;
+    }
+    .guide-item:hover,
+    .guide-item.selected {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.10);
+    }
+
+    .guide-cmd {
+      font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--term-prompt-col);
+      white-space: nowrap;
+    }
+
+    .guide-desc {
+      flex: 1;
+      font-size: 11px;
+      color: var(--term-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #charProbe {
+      position: fixed;
+      visibility: hidden;
+      pointer-events: none;
+      font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", "DejaVu Sans Mono", ui-monospace, monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+  <span id="charProbe">MMMMMMMMMM</span>
+
+  <main class="term-shell">
+    <div class="term-open-wash" aria-hidden="true"></div>
+    <!-- Subtle prototype hairline wave contours & minimalist bird silhouettes -->
+    <svg class="term-ambient-svg" viewBox="0 0 740 420" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="var(--term-wave-stroke)" stroke-width="1.15" stroke-linecap="round">
+        <path d="M362 128 Q367 123 372 127 Q377 123 382 128" />
+        <path d="M462 114 Q466 110 470 113 Q474 110 478 114" />
+        <path d="M0,218 C170,192 350,248 530,224 C630,210 695,216 740,210" />
+        <path d="M0,276 C190,250 370,308 555,280 C650,266 705,274 740,268" />
+        <path d="M0,340 C210,316 390,364 580,336 C660,324 710,332 740,326" />
+      </g>
+    </svg>
+
+    <div id="termViewport" class="term-viewport" tabindex="0" role="application" aria-label="Juno Terminal"></div>
+
+    <section id="guideDrawer" class="guide-drawer" aria-label="Juno Command Guide">
+      <div class="guide-search-row">
+        <i data-icon="search" data-size="13"></i>
+        <input id="guideSearch" class="guide-search-input" type="text" placeholder="Auto-search commands (jn /dev git, jn /apg, jn /devifer, free -h...)" autocomplete="off" />
+        <span class="guide-hint">Tab / Enter · Esc</span>
+      </div>
+      <div id="guideList" class="guide-list"></div>
+    </section>
+
+    <button type="button" id="btnGuide" title="Command Guide (Ctrl+/)">? Guide</button>
+  </main>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/juno-term-engine.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    function postApp(payload) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.junoApp) {
+          window.webkit.messageHandlers.junoApp.postMessage(JSON.stringify(payload));
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    const viewport = document.getElementById('termViewport');
+    const guideDrawer = document.getElementById('guideDrawer');
+    const guideSearch = document.getElementById('guideSearch');
+    const guideList = document.getElementById('guideList');
+    const btnGuide = document.getElementById('btnGuide');
+    const charProbe = document.getElementById('charProbe');
+
+    const engine = new window.JunoTermEngine(84, 22, {
+      onCwd: (cwdPath) => postApp({ action: 'cwdChanged', cwd: cwdPath })
+    });
+
+    let guideCommands = [];
+    let filteredGuide = [];
+    let selectedGuideIdx = 0;
+    let renderScheduled = false;
+    let renderDeferredForSelection = false;
+    let currentTheme = 'sill';
+
+    function hasActiveSelection() {
+      const sel = window.getSelection ? window.getSelection() : null;
+      return Boolean(sel && !sel.isCollapsed && String(sel).length > 0);
+    }
+
+    function scheduleRender() {
+      if (renderScheduled) return;
+      renderScheduled = true;
+      requestAnimationFrame(() => {
+        renderScheduled = false;
+        if (hasActiveSelection()) {
+          renderDeferredForSelection = true;
+          return;
+        }
+        renderDeferredForSelection = false;
+        const atBottom = (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight) < 36;
+        viewport.innerHTML = engine.renderHtml();
+        if (atBottom) viewport.scrollTop = viewport.scrollHeight;
+      });
+    }
+
+    document.addEventListener('selectionchange', () => {
+      if (renderDeferredForSelection && !hasActiveSelection()) {
+        renderDeferredForSelection = false;
+        scheduleRender();
+      }
+    });
+
+    function applyTerminalTheme(themeKey) {
+      currentTheme = window.JUNO_THEMES[themeKey] ? themeKey : 'sill';
+      const t = window.junoApplyTheme(currentTheme);
+      engine.setTheme(currentTheme);
+      const r = document.documentElement.style;
+
+      if (t.light) {
+        // Exact prototype smoked dark slate glass for Window Sill (`rgba(18, 28, 44, 0.90)` -> `#121c2c`, `#7fc0ff` prompt)
+        r.setProperty('--term-bg-solid', '#121c2c');
+        r.setProperty('--term-surface', 'linear-gradient(175deg, #162236 0%, #121c2c 62%, #0f1826 100%)');
+        r.setProperty('--term-ink', '#eef3ff');
+        r.setProperty('--term-muted', 'rgba(226, 236, 255, 0.56)');
+        r.setProperty('--term-prompt-col', '#7fc0ff');
+        r.setProperty('--term-wave-stroke', 'rgba(127, 192, 255, 0.14)');
+        r.setProperty('--term-drawer-bg', 'rgba(10, 16, 26, 0.94)');
+      } else {
+        r.setProperty('--term-bg-solid', t.a);
+        r.setProperty('--term-surface', `linear-gradient(175deg, ${window.junoHexAlpha(t.b, 0.98)} 0%, ${window.junoHexAlpha(t.a, 0.99)} 100%)`);
+        r.setProperty('--term-ink', t.text);
+        r.setProperty('--term-muted', t.muted);
+        r.setProperty('--term-prompt-col', t.prompt);
+        r.setProperty('--term-wave-stroke', window.junoHexAlpha(t.prompt, 0.14));
+        r.setProperty('--term-drawer-bg', window.junoHexAlpha(t.a, 0.96));
+      }
+      scheduleRender();
+    }
+
+    function measureAndResize() {
+      const probeRect = charProbe.getBoundingClientRect();
+      const charW = Math.max(6, probeRect.width / 10);
+      const charH = Math.max(15, probeRect.height);
+      const cols = Math.max(30, Math.floor((viewport.clientWidth - 48) / charW));
+      const rows = Math.max(8, Math.floor((viewport.clientHeight - 48) / charH));
+      if (engine.resize(cols, rows)) {
+        postApp({ action: 'resize', cols, rows });
+        scheduleRender();
+      }
+    }
+
+    function sendInput(str) {
+      if (str) postApp({ action: 'input', data: str });
+    }
+
+    function decodeBase64Utf8(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    }
+
+    function renderGuide() {
+      const q = guideSearch.value.trim().toLowerCase();
+      filteredGuide = guideCommands.filter((item) => {
+        if (!q) return true;
+        return item.trigger.toLowerCase().includes(q)
+          || item.description.toLowerCase().includes(q)
+          || item.category.toLowerCase().includes(q);
+      });
+      if (selectedGuideIdx >= filteredGuide.length) selectedGuideIdx = 0;
+
+      guideList.innerHTML = '';
+      if (!filteredGuide.length) {
+        const empty = document.createElement('div');
+        empty.className = 'guide-desc';
+        empty.style.padding = '6px 9px';
+        empty.textContent = 'No matching commands in ~/.config/juno/commands.toml';
+        guideList.appendChild(empty);
+        return;
+      }
+
+      filteredGuide.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `guide-item${idx === selectedGuideIdx ? ' selected' : ''}`;
+        btn.innerHTML = `<span class="guide-cmd"></span><span class="guide-desc"></span>`;
+        btn.querySelector('.guide-cmd').textContent = item.trigger;
+        btn.querySelector('.guide-desc').textContent = item.description;
+        btn.addEventListener('click', () => insertGuideCommand(item.trigger, false));
+        guideList.appendChild(btn);
+      });
+    }
+
+    function toggleGuide(forceState) {
+      const next = typeof forceState === 'boolean' ? forceState : !guideDrawer.classList.contains('open');
+      guideDrawer.classList.toggle('open', next);
+      btnGuide.classList.toggle('active', next);
+      if (next) {
+        renderGuide();
+        guideSearch.focus();
+      } else {
+        viewport.focus();
+      }
+    }
+
+    function insertGuideCommand(cmd, runNow) {
+      sendInput(runNow ? `${cmd}\r` : `${cmd} `);
+      toggleGuide(false);
+    }
+
+    btnGuide.addEventListener('click', () => toggleGuide());
+    guideSearch.addEventListener('input', () => { selectedGuideIdx = 0; renderGuide(); });
+    guideSearch.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); toggleGuide(false); }
+      else if (ev.key === 'ArrowDown' && filteredGuide.length) {
+        ev.preventDefault(); selectedGuideIdx = (selectedGuideIdx + 1) % filteredGuide.length; renderGuide();
+      } else if (ev.key === 'ArrowUp' && filteredGuide.length) {
+        ev.preventDefault(); selectedGuideIdx = (selectedGuideIdx - 1 + filteredGuide.length) % filteredGuide.length; renderGuide();
+      } else if (ev.key === 'Tab') {
+        ev.preventDefault();
+        if (filteredGuide[selectedGuideIdx]) insertGuideCommand(filteredGuide[selectedGuideIdx].trigger, false);
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (filteredGuide[selectedGuideIdx]) insertGuideCommand(filteredGuide[selectedGuideIdx].trigger, true);
+        else if (guideSearch.value.trim()) insertGuideCommand(guideSearch.value.trim(), true);
+      }
+    });
+
+    function copySelection() {
+      const sel = window.getSelection ? String(window.getSelection()) : '';
+      if (sel) postApp({ action: 'copyClipboard', text: sel });
+    }
+
+    window.addEventListener('keydown', (ev) => {
+      if (ev.ctrlKey && ev.key === '/') {
+        ev.preventDefault();
+        toggleGuide();
+      }
+    });
+
+    viewport.addEventListener('keydown', (ev) => {
+      if (ev.ctrlKey && ev.key === '/') return;
+      if (ev.ctrlKey && ev.shiftKey && (ev.key === 'C' || ev.key === 'c')) { ev.preventDefault(); copySelection(); return; }
+      if (ev.ctrlKey && ev.shiftKey && (ev.key === 'V' || ev.key === 'v')) { ev.preventDefault(); postApp({ action: 'requestPaste' }); return; }
+
+      if (ev.ctrlKey && !ev.altKey && ev.key.length === 1) {
+        const ch = ev.key.toUpperCase().charCodeAt(0);
+        if (ch >= 64 && ch <= 95) { ev.preventDefault(); sendInput(String.fromCharCode(ch - 64)); return; }
+      }
+
+      const map = {
+        Enter: '\r', Backspace: '\x7f', Tab: '\t', Escape: '\x1b',
+        ArrowUp: '\x1b[A', ArrowDown: '\x1b[B', ArrowRight: '\x1b[C', ArrowLeft: '\x1b[D',
+        Home: '\x1b[H', End: '\x1b[F', Delete: '\x1b[3~', PageUp: '\x1b[5~', PageDown: '\x1b[6~', Insert: '\x1b[2~'
+      };
+      if (map[ev.key]) { ev.preventDefault(); sendInput(map[ev.key]); return; }
+      if (ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+        ev.preventDefault();
+        sendInput(ev.altKey ? `\x1b${ev.key}` : ev.key);
+      }
+    });
+
+    viewport.addEventListener('paste', (ev) => {
+      const txt = ev.clipboardData && ev.clipboardData.getData('text/plain');
+      if (txt) { ev.preventDefault(); sendInput(txt); }
+    });
+
+    viewport.addEventListener('mousedown', (ev) => {
+      if (ev.button === 2) {
+        ev.preventDefault();
+        if (hasActiveSelection()) {
+          copySelection();
+        } else if (ev.shiftKey) {
+          // Guard right-click paste behind Shift+Right-Click so accidental right-clicks never execute clipboard text
+          postApp({ action: 'requestPaste' });
+        }
+      }
+    });
+
+    window.__junoApplyAppTheme = function (payload) {
+      if (payload && payload.theme) applyTerminalTheme(payload.theme);
+    };
+    window.__junoPtyData = function (b64) {
+      if (!b64) return;
+      engine.write(decodeBase64Utf8(b64));
+      scheduleRender();
+    };
+    window.__junoSetGuideCommands = function (cmds) {
+      if (Array.isArray(cmds)) {
+        guideCommands = cmds;
+        if (guideDrawer.classList.contains('open')) renderGuide();
+      }
+    };
+    window.__junoOnClipboardPaste = function (text) {
+      if (text) sendInput(text);
+    };
+
+    const ro = new ResizeObserver(() => measureAndResize());
+    ro.observe(viewport);
+
+    applyTerminalTheme('sill');
+    setTimeout(() => {
+      measureAndResize();
+      viewport.focus();
+      postApp({ action: 'ready' });
+    }, 30);
+  </script>
+</body>
+</html>

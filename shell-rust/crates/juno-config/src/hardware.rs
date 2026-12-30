@@ -118,6 +118,21 @@ impl Default for WaylandFlags {
 
 impl HardwareProfile {
     pub fn load_or_default() -> Self {
+        if let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") {
+            let rt = rt.trim();
+            if !rt.is_empty() {
+                for rel in ["juno/hardware-profile.toml", "hardware-profile.toml"] {
+                    let rt_path = Path::new(rt).join(rel);
+                    if rt_path.exists() {
+                        if let Ok(raw) = fs::read_to_string(&rt_path) {
+                            if let Ok(profile) = toml::from_str::<Self>(&raw) {
+                                return profile;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let sys_path = Path::new(SYSTEM_PROFILE_PATH);
         if sys_path.exists() {
             if let Ok(raw) = fs::read_to_string(sys_path) {

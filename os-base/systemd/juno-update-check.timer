@@ -1,0 +1,11 @@
+[Unit]
+Description=Juno OS Daily Cloud Update Check Timer (zero idle RAM)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+Unit=juno-update-check.service
+
+[Install]
+WantedBy=timers.target

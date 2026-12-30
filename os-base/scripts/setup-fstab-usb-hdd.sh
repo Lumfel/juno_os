@@ -219,7 +219,7 @@ apply_fstab() {
         fi
 
         case "$fstype" in
-            ntfs|ntfs3|ntfs-3g)
+            ntfs|ntfs3|ntfs-3g|fuseblk)
                 if [[ "$STRIP_NTFS" -eq 1 ]]; then
                     printf '# Disabled by Juno OS (Windows SSD isolation): %s\n' "$raw_line" >> "$tmpfile"
                     changed=1

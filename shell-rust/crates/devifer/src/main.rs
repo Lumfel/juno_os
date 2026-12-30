@@ -11,7 +11,8 @@ use chrono::Utc;
 use gtk4::prelude::*;
 use gtk4::{
     Align, Application, ApplicationWindow, Box as GtkBox, Button, CheckButton, CssProvider,
-    DropDown, Entry, Label, Orientation, PolicyType, ScrolledWindow, StringList, WindowHandle,
+    DropDown, Entry, EventControllerKey, GestureClick, Label, Orientation, PolicyType,
+    PropagationPhase, ScrolledWindow, StringList, WindowHandle,
 };
 use juno_config::{
     expand_tilde, CommandsConfig, DevNote, DeviferStore, EditorSpec, HardwareProfile,
@@ -21,9 +22,11 @@ use juno_theme::{clam_pearl_image, generate_liquid_glass_css, icon_image, theme_
 use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
+use std::time::Duration;
 
 struct AppState {
     store: DeviferStore,
@@ -155,6 +158,80 @@ fn clear_box(container: &GtkBox) {
     }
 }
 
+fn send_shell_ipc(cmd_line: &str) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::net::UnixStream;
+        let Ok(rt) = env::var("XDG_RUNTIME_DIR") else {
+            return false;
+        };
+        let rt_trim = rt.trim();
+        if rt_trim.is_empty() || !Path::new(rt_trim).is_absolute() {
+            return false;
+        }
+        let sock_path = Path::new(rt_trim).join("juno-shell.sock");
+        let Ok(mut stream) = UnixStream::connect(sock_path) else {
+            return false;
+        };
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+        let payload = format!("{}\n", cmd_line.trim());
+        stream.write_all(payload.as_bytes()).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = cmd_line;
+        false
+    }
+}
+
+fn source_hardware_profile_env() -> Option<String> {
+    let mut candidates = Vec::new();
+    if let Ok(rt) = env::var("XDG_RUNTIME_DIR") {
+        if !rt.trim().is_empty() {
+            candidates.push(PathBuf::from(rt.trim()).join("juno").join("hardware-profile.env"));
+        }
+    }
+    if let Ok(entries) = fs::read_dir("/run/user") {
+        for entry in entries.flatten() {
+            let p = entry.path().join("juno").join("hardware-profile.env");
+            if p.is_file() && !candidates.contains(&p) {
+                candidates.push(p);
+            }
+        }
+    }
+    candidates.push(PathBuf::from("/etc/juno/hardware-profile.env"));
+
+    let mut detected = None;
+    for cand in candidates {
+        let Ok(contents) = fs::read_to_string(&cand) else {
+            continue;
+        };
+        for line in contents.lines() {
+            let s = line.trim();
+            if s.is_empty() || s.starts_with('#') {
+                continue;
+            }
+            let s = s.strip_prefix("export ").unwrap_or(s).trim();
+            if let Some((k, v)) = s.split_once('=') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').trim_matches('\'');
+                if !key.is_empty() {
+                    if env::var_os(key).is_none() {
+                        env::set_var(key, val);
+                    }
+                    if key == "JUNO_HARDWARE_PROFILE" {
+                        detected = Some(val.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+        if detected.is_some() {
+            break;
+        }
+    }
+    detected
+}
+
 fn build_ui(app: &Application, initial_project: Option<String>) {
     let profile = HardwareProfile::load_or_default();
     let shell_cfg = ShellConfig::load_or_default().effective_for_profile(&profile);
@@ -194,10 +271,27 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     let window = ApplicationWindow::builder()
         .application(app)
         .title("Devifer")
-        .default_width(1180)
-        .default_height(700)
+        .default_width(960)
+        .default_height(640)
         .decorated(false)
         .build();
+
+    // F11 toggles true fullscreen covering the taskbar (matching Zen Browser)
+    let key_ctrl = EventControllerKey::new();
+    key_ctrl.set_propagation_phase(PropagationPhase::Capture);
+    let w_fs = window.clone();
+    key_ctrl.connect_key_pressed(move |_, keyval, _, _| {
+        if keyval == gtk4::gdk::Key::F11 {
+            if w_fs.is_fullscreen() {
+                w_fs.unfullscreen();
+            } else {
+                w_fs.fullscreen();
+            }
+            return gtk4::glib::Propagation::Stop;
+        }
+        gtk4::glib::Propagation::Proceed
+    });
+    window.add_controller(key_ctrl);
 
     let outer = GtkBox::new(Orientation::Vertical, 10);
     outer.add_css_class("juno-pane-solid");
@@ -213,29 +307,55 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     topbar.set_margin_top(10);
     topbar.set_margin_bottom(2);
 
-    topbar.append(&clam_pearl_image(20));
+    let drag_title_area = GtkBox::new(Orientation::Horizontal, 10);
+    drag_title_area.set_hexpand(true);
+
+    drag_title_area.append(&clam_pearl_image(20));
 
     let title = Label::new(Some("Devifer"));
     title.add_css_class("juno-heading");
-    topbar.append(&title);
+    drag_title_area.append(&title);
 
     let sp_l = GtkBox::new(Orientation::Horizontal, 0);
     sp_l.set_hexpand(true);
-    topbar.append(&sp_l);
+    drag_title_area.append(&sp_l);
 
     let search_entry = Entry::new();
     search_entry.add_css_class("juno-entry");
     search_entry.set_placeholder_text(Some("Filter projects or notes..."));
-    search_entry.set_width_request(320);
-    topbar.append(&search_entry);
+    search_entry.set_width_request(240);
+    drag_title_area.append(&search_entry);
 
     let sp_r = GtkBox::new(Orientation::Horizontal, 0);
     sp_r.set_hexpand(true);
-    topbar.append(&sp_r);
+    drag_title_area.append(&sp_r);
 
     let status_lbl = Label::new(Some(""));
     status_lbl.add_css_class("juno-muted");
-    topbar.append(&status_lbl);
+    drag_title_area.append(&status_lbl);
+
+    let my_pid_target = format!("pid:{}", std::process::id());
+
+    // Double-clicking the titlebar toggles maximize/restore without breaking WindowHandle drag
+    let dbl_click = GestureClick::new();
+    dbl_click.set_button(1);
+    let w_dbl = window.clone();
+    let pid_dbl = my_pid_target.clone();
+    dbl_click.connect_pressed(move |_, n_press, _, _| {
+        if n_press == 2 {
+            if w_dbl.is_fullscreen() {
+                w_dbl.unfullscreen();
+            } else if !send_shell_ipc(&format!("toggle-maximize {pid_dbl}")) {
+                if w_dbl.is_maximized() {
+                    w_dbl.unmaximize();
+                } else {
+                    w_dbl.maximize();
+                }
+            }
+        }
+    });
+    drag_title_area.add_controller(dbl_click);
+    topbar.append(&drag_title_area);
 
     // Monochrome flat Liquid Glass window control capsule (-, [], x) — zero traffic lights
     let win_capsule = GtkBox::new(Orientation::Horizontal, 2);
@@ -245,18 +365,28 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     btn_min.add_css_class("juno-win-btn");
     btn_min.set_child(Some(&icon_image(IconKind::Minimize, stroke, 12)));
     let w_min = window.clone();
-    btn_min.connect_clicked(move |_| w_min.minimize());
+    let pid_min = my_pid_target.clone();
+    btn_min.connect_clicked(move |_| {
+        if !send_shell_ipc(&format!("minimize-window {pid_min}")) {
+            w_min.minimize();
+        }
+    });
     win_capsule.append(&btn_min);
 
     let btn_max = Button::new();
     btn_max.add_css_class("juno-win-btn");
     btn_max.set_child(Some(&icon_image(IconKind::Maximize, stroke, 11)));
     let w_max = window.clone();
+    let pid_max = my_pid_target;
     btn_max.connect_clicked(move |_| {
-        if w_max.is_maximized() {
-            w_max.unmaximize();
-        } else {
-            w_max.maximize();
+        if w_max.is_fullscreen() {
+            w_max.unfullscreen();
+        } else if !send_shell_ipc(&format!("toggle-maximize {pid_max}")) {
+            if w_max.is_maximized() {
+                w_max.unmaximize();
+            } else {
+                w_max.maximize();
+            }
         }
     });
     win_capsule.append(&btn_max);
@@ -287,7 +417,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     // === LEFT PANE: Dev Notes, Reminders & Deadlines ===
     let left_pane = GtkBox::new(Orientation::Vertical, 10);
     left_pane.add_css_class("juno-subpane");
-    left_pane.set_width_request(310);
+    left_pane.set_width_request(256);
 
     let left_hdr = Label::new(Some("DEV NOTES & DEADLINES"));
     left_hdr.add_css_class("juno-eyebrow");
@@ -383,7 +513,7 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
     // === RIGHT PANE: Recently Saved/Opened & All Project Folders ===
     let right_pane = GtkBox::new(Orientation::Vertical, 10);
     right_pane.add_css_class("juno-subpane");
-    right_pane.set_width_request(280);
+    right_pane.set_width_request(236);
 
     let recent_hdr = Label::new(Some("RECENTLY OPENED"));
     recent_hdr.add_css_class("juno-eyebrow");
@@ -831,6 +961,23 @@ fn build_ui(app: &Application, initial_project: Option<String>) {
 
 fn main() {
     let initial_project = parse_project_arg();
+    let env_prof = source_hardware_profile_env();
+    let profile = HardwareProfile::load_or_default();
+    env::set_var("GTK_A11Y", "none");
+    if env::var("GSK_RENDERER").ok().as_deref() == Some("gl") {
+        env::remove_var("GSK_RENDERER");
+    }
+    let is_vbox = profile.is_virtualbox() || env_prof.as_deref() == Some("virtualbox");
+    // On VirtualBox VMSVGA, raw GTK4 GL/Vulkan produces an invisible transparent surface;
+    // use Cairo software rendering on VirtualBox and GTK4's modern `ngl` renderer on native GPUs.
+    if is_vbox {
+        env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+        if env::var_os("GSK_RENDERER").is_none() {
+            env::set_var("GSK_RENDERER", "cairo");
+        }
+    } else if env::var_os("GSK_RENDERER").is_none() {
+        env::set_var("GSK_RENDERER", "ngl");
+    }
     let app = Application::builder()
         .application_id("org.junoos.devifer")
         .build();

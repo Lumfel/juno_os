@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno OS — Boot &amp; Lock Screen</title>
+  <style>
+    :root {
+      --bg: #060814;
+      --accent: #5a5fd6;
+      --accent-soft: rgba(90, 95, 214, 0.28);
+      --accent-text: #b6c0ff;
+      --text: #eef1ff;
+      --muted: rgba(226, 232, 255, 0.64);
+      --pane: rgba(13, 16, 38, 0.68);
+      --border: rgba(255, 255, 255, 0.15);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Fullscreen Liquid Wave Canvas */
+    #waveCanvas {
+      position: fixed; inset: 0;
+      width: 100%; height: 100%;
+      display: block; z-index: 1;
+    }
+
+    /* Subtle Film Grain Overlay */
+    .grain-layer {
+      position: fixed; inset: 0; z-index: 2;
+      pointer-events: none; opacity: 0.04;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.6) 0.5px, transparent 0.5px);
+      background-size: 3px 3px;
+    }
+
+    /* Stage 1: Slingshot Logo Stage (Vanishes cleanly when waves begin at 1.30s) */
+    .boot-stage {
+      position: fixed; inset: 0; z-index: 4;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+    }
+
+    .logo-rig {
+      position: relative;
+      width: 156px; height: 156px;
+      display: flex; align-items: center; justify-content: center;
+      will-change: transform, opacity;
+      opacity: 0;
+    }
+
+    .ring-el {
+      position: absolute; inset: 0;
+      border-radius: 50%;
+      border: 0.9px solid rgba(182, 192, 255, 0.52);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    .ring-el.r-inner {
+      inset: 18px;
+      border-color: rgba(90, 95, 214, 0.68);
+    }
+
+    .pearl-aura {
+      position: absolute;
+      width: 120px; height: 120px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(90, 95, 214, 0.56) 0%, rgba(182, 192, 255, 0.16) 44%, transparent 72%);
+      filter: blur(12px);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+
+    #junoLogoSlot {
+      position: relative; z-index: 3;
+      width: 96px; height: 96px;
+      display: flex; align-items: center; justify-content: center;
+      filter: drop-shadow(0 0 18px rgba(90, 95, 214, 0.48));
+      will-change: transform, opacity;
+    }
+
+    /* Stage 3: Cinematic Typing Sequence ("Welcome" -> "To" -> "JUNO" -> [Owner]) */
+    .typing-stage {
+      position: fixed; inset: 0; z-index: 5;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+      opacity: 0;
+      will-change: opacity, transform;
+    }
+    .typing-line {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: clamp(28px, 5vw, 46px);
+      font-weight: 300;
+      letter-spacing: 0.16em;
+      padding-left: 0.16em;
+      color: #eef1ff;
+      text-shadow: 0 4px 28px rgba(6, 8, 20, 0.45);
+      transition: letter-spacing 0.18s ease, font-weight 0.18s ease;
+    }
+    .typing-line.is-brand {
+      font-weight: 500;
+      letter-spacing: 0.38em;
+      padding-left: 0.38em;
+    }
+    .typing-line.is-light {
+      color: #102033;
+      text-shadow: 0 2px 14px rgba(255, 255, 255, 0.55);
+    }
+    .typing-cursor {
+      display: inline-block;
+      width: 2px; height: 1.05em;
+      border-radius: 2px;
+      background: var(--accent-text);
+      box-shadow: 0 0 12px var(--accent);
+      animation: cursorBlink 0.72s ease-in-out infinite;
+    }
+    @keyframes cursorBlink {
+      0%, 45% { opacity: 0.95; }
+      55%, 100% { opacity: 0.12; }
+    }
+
+    /* Stage 4: Smoked Liquid Glass Password Page (Matches docs/juno_os_boot_start_animation_sequence_draft_under_7s.html) */
+    #passwordScreen {
+      position: fixed; inset: 0; z-index: 6;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 20px;
+      padding-bottom: 64px;
+      background: rgba(8, 10, 26, 0.36);
+      backdrop-filter: blur(26px) saturate(140%);
+      -webkit-backdrop-filter: blur(26px) saturate(140%);
+      opacity: 0;
+      pointer-events: none;
+      will-change: opacity;
+    }
+    #passwordScreen.light-theme {
+      background: rgba(235, 243, 252, 0.36);
+    }
+    body.vm-soft #passwordScreen {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background: rgba(8, 10, 26, 0.52);
+    }
+    body.vm-soft #passwordScreen.light-theme {
+      background: rgba(235, 243, 252, 0.56);
+    }
+    body.vm-soft .pw-form,
+    body.vm-soft .unlocked-banner {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    #passwordScreen.interactive {
+      pointer-events: auto;
+    }
+    #passwordScreen.unlocked {
+      opacity: 0 !important;
+      pointer-events: none;
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pw-emblem {
+      width: 54px; height: 54px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(15, 19, 44, 0.46);
+      border: 0.8px solid var(--border);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+    #passwordScreen.light-theme .pw-emblem {
+      background: rgba(248, 251, 255, 0.72);
+      border-color: rgba(16, 32, 51, 0.14);
+    }
+    #passwordScreen.verifying .pw-emblem {
+      border-color: rgba(182, 192, 255, 0.7);
+      box-shadow: 0 0 26px rgba(90, 95, 214, 0.55);
+    }
+
+    .pw-clock {
+      text-align: center;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .pw-weekday {
+      font-size: clamp(28px, 4.2vw, 38px);
+      font-weight: 300; letter-spacing: 0.34em; padding-left: 0.34em;
+      color: var(--text);
+    }
+    .pw-time {
+      font-size: 16px; font-weight: 400; letter-spacing: 0.16em;
+      color: var(--muted);
+    }
+    .pw-owner {
+      font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--accent-text); margin-top: 2px;
+    }
+
+    .pw-form {
+      position: relative;
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 8px 6px 16px;
+      border-radius: 999px;
+      width: min(306px, 84vw); height: 46px;
+      background: rgba(13, 16, 38, 0.68);
+      border: 0.8px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      overflow: hidden;
+      transition: border-color 0.2s, box-shadow 0.25s;
+    }
+    #passwordScreen.light-theme .pw-form {
+      background: rgba(248, 251, 255, 0.78);
+      border-color: rgba(16, 32, 51, 0.16);
+    }
+    .pw-form.typing-pulse {
+      border-color: rgba(182, 192, 255, 0.58);
+      box-shadow: 0 0 0 1px rgba(182, 192, 255, 0.2), 0 8px 24px rgba(90, 95, 214, 0.25);
+    }
+    .pw-form.error-shake {
+      border-color: rgba(239, 98, 108, 0.75);
+      box-shadow: 0 0 0 1px rgba(239, 98, 108, 0.25), 0 8px 24px rgba(201, 69, 59, 0.28);
+      animation: pwShake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+    }
+    @keyframes pwShake {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-8px); }
+      38% { transform: translateX(7px); }
+      58% { transform: translateX(-5px); }
+      78% { transform: translateX(3px); }
+    }
+
+    .pw-input-wrap {
+      position: relative; flex: 1; height: 100%;
+      display: flex; align-items: center; overflow: hidden;
+    }
+    .pw-input {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      background: transparent; border: none; outline: none;
+      color: transparent; caret-color: transparent;
+      font-size: 13px; z-index: 2;
+    }
+    .pw-input::placeholder { color: var(--muted); opacity: 0.8; }
+    .pw-dots {
+      position: relative; z-index: 1;
+      display: flex; align-items: center; gap: 6px;
+      pointer-events: none; overflow: hidden; max-width: 100%;
+    }
+    .pw-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+      background: var(--accent-text);
+      box-shadow: 0 0 8px var(--accent);
+      animation: pwDotIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes pwDotIn {
+      0% { opacity: 0; transform: scale(0.25) translateY(5px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .pw-submit {
+      width: 32px; height: 32px; border-radius: 50%; border: none;
+      background: var(--accent); color: var(--brand-ink, #ffffff);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0; font-size: 14px;
+      transition: filter 0.15s;
+    }
+    .pw-submit:hover { filter: brightness(1.12); }
+
+    .pw-wave-sweep {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: linear-gradient(90deg, transparent 0%, var(--accent-soft) 35%, var(--accent) 55%, var(--accent-soft) 75%, transparent 100%);
+      transform: translateX(-100%); opacity: 0; pointer-events: none; z-index: 3;
+    }
+    .pw-form.verifying .pw-wave-sweep {
+      opacity: 0.88;
+      animation: pwSweep 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes pwSweep {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    .pw-hint {
+      font-size: 11px; color: var(--muted); letter-spacing: 0.04em;
+      min-height: 15px;
+    }
+
+    .unlocked-banner {
+      position: fixed; top: 50%; left: 50%; z-index: 7;
+      transform: translate(-50%, -50%) translateY(12px);
+      padding: 12px 22px; border-radius: 999px;
+      background: rgba(13, 16, 38, 0.72);
+      border: 0.8px solid var(--border);
+      backdrop-filter: blur(22px);
+      font-size: 13px; letter-spacing: 0.08em; color: #eef1ff;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.32s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .unlocked-banner.light-theme {
+      background: rgba(248, 251, 255, 0.88);
+      border-color: rgba(16, 32, 51, 0.18);
+      color: #102033;
+      box-shadow: 0 12px 30px rgba(16, 32, 51, 0.14);
+    }
+    .unlocked-banner.show {
+      opacity: 1; transform: translate(-50%, -50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="waveCanvas" aria-label="Juno OS Boot Wave Canvas"></canvas>
+  <div class="grain-layer" aria-hidden="true"></div>
+
+  <!-- Stage 1: Real 5-Path Cool Ambient Clam & Pearl Slingshot Logo -->
+  <div class="boot-stage" id="bootStage">
+    <div class="logo-rig" id="logoRig">
+      <div class="pearl-aura" id="pearlAura"></div>
+      <div class="ring-el" id="ringOuter"></div>
+      <div class="ring-el r-inner" id="ringInner"></div>
+      <div id="junoLogoSlot" aria-label="Juno Clam and Pearl Logo"></div>
+    </div>
+  </div>
+
+  <!-- Stage 3: Typing Sequence ("Welcome" -> "To" -> "JUNO" -> [Owner Name]) -->
+  <div class="typing-stage" id="typingStage" aria-live="polite">
+    <div class="typing-line" id="typingLine">
+      <span id="typingText"></span><span class="typing-cursor" aria-hidden="true"></span>
+    </div>
+  </div>
+
+  <!-- Stage 4: Smoked Liquid Glass Password Screen (Wired to Real Linux PAM) -->
+  <section id="passwordScreen" aria-label="Juno OS Password Screen">
+    <div class="pw-emblem" id="pwEmblemSlot"></div>
+    <div class="pw-clock">
+      <div class="pw-weekday" id="pwWeekday">MONDAY</div>
+      <div class="pw-time" id="pwTime">16:51</div>
+      <div class="pw-owner" id="pwOwnerLabel">Owner</div>
+    </div>
+    <form class="pw-form" id="pwForm">
+      <div class="pw-wave-sweep" aria-hidden="true"></div>
+      <div class="pw-input-wrap">
+        <input type="password" class="pw-input" id="pwInput" placeholder="Enter passphrase to unlock" autocomplete="off" />
+        <div class="pw-dots" id="pwDots" aria-hidden="true"></div>
+      </div>
+      <button type="submit" class="pw-submit" aria-label="Unlock">→</button>
+    </form>
+    <div class="pw-hint" id="pwHint"></div>
+  </section>
+
+  <div class="unlocked-banner" id="unlockedBanner">Unlocked · Welcome to Juno OS</div>
+
+  <script src="shared/themes.js"></script>
+  <script>
+    document.getElementById('junoLogoSlot').innerHTML = window.junoClamPearlSvg(96);
+    document.getElementById('pwEmblemSlot').innerHTML = window.junoClamPearlSvg(30);
+
+    const BOOT_THEMES = [
+      { id: 'cool',    name: 'Cool Ambient', a: '#0b0d28', b: '#131845', c: '#212969', accent: '#5a5fd6', glow: '#8e9aff', light: false },
+      { id: 'paul',    name: 'Paul Deep',    a: '#071022', b: '#0b1c3a', c: '#0d365c', accent: '#0b72a8', glow: '#5ec2f0', light: false },
+      { id: 'warm',    name: 'Warm Dusk',    a: '#14102b', b: '#25173d', c: '#4c1e39', accent: '#c9453b', glow: '#f58c82', light: false },
+      { id: 'golden',  name: 'Golden Hour',  a: '#070a36', b: '#141954', c: '#3f2e3a', accent: '#e8a117', glow: '#f7c55f', light: false },
+      { id: 'far',     name: 'Far Horizon',  a: '#100e1a', b: '#1b1830', c: '#2d2b57', accent: '#4a5cc0', glow: '#98a6ff', light: false },
+      { id: 'sill',    name: 'Window Sill',  a: '#c2d3e6', b: '#d9e5f2', c: '#eef4fa', accent: '#1d5a94', glow: '#6fb3f2', light: true  },
+      { id: 'paris',   name: 'Paris Rain',   a: '#060a14', b: '#0c1629', c: '#172e4d', accent: '#286aa4', glow: '#7cb7ed', light: false },
+      { id: 'mirage',  name: 'Mirage Mono',  a: '#0a0a0c', b: '#141418', c: '#26262c', accent: '#9e9ea8', glow: '#d8d8d2', light: false },
+      { id: 'lantern', name: 'Lantern',      a: '#120a06', b: '#24140b', c: '#472312', accent: '#a84217', glow: '#f29563', light: false },
+      { id: 'cherry',  name: 'Cherry Bough', a: '#1a0c13', b: '#2e1421', c: '#542138', accent: '#b03d59', glow: '#f58ca6', light: false }
+    ];
+
+    /* Exact Under-7-Second Timeline (6.90s total) */
+    const T_APPEAR_END  = 350;
+    const T_PULL_END    = 900;
+    const T_LAUNCH_END  = 1300;
+    const T_WAVES_START = 1300;
+    const T_WAVES_DUR   = 3000;  // 300ms x 10 themes = 3.00s exact
+    const T_TYPE_START  = 4300;
+    const T_TYPE_END    = 6200;
+    const T_PW_START    = 6200;
+    const T_TOTAL       = 6900;
+
+    const TENSION_PRESETS = {
+      subtle: { minScale: 0.72, pullY: 16, launchScale: 1.18, pushY: -12 },
+      snappy: { minScale: 0.54, pullY: 28, launchScale: 1.32, pushY: -22 },
+      deep:   { minScale: 0.40, pullY: 42, launchScale: 1.46, pushY: -32 }
+    };
+
+    const WAVE_PRESETS = {
+      calm:   { amp: 20, freq: 1.8, speed: 3.2, sheen: 0.24 },
+      liquid: { amp: 38, freq: 2.3, speed: 4.8, sheen: 0.38 },
+      surge:  { amp: 58, freq: 2.8, speed: 6.4, sheen: 0.52 }
+    };
+
+    const state = {
+      mode: 'boot',         // 'boot' | 'lock' | 'preview'
+      playing: false,
+      elapsed: 0,
+      tension: 'snappy',
+      waveMode: 'liquid',
+      landingThemeId: 'sill',
+      ownerName: 'Owner',
+      timeFormat: '24h',
+      isCompact: false,
+      isVirtualBox: false,
+      unlocked: false,
+      verifying: false,
+      pwFocusedOnce: false,
+      startPerfTs: null,
+      watchdogTimer: null,
+      previewClosed: false
+    };
+
+    function postLock(payload) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.junoLock) {
+          window.webkit.messageHandlers.junoLock.postMessage(JSON.stringify(payload));
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    const canvas = document.getElementById('waveCanvas');
+    const ctx = canvas.getContext('2d');
+    const logoRig = document.getElementById('logoRig');
+    const logoSlot = document.getElementById('junoLogoSlot');
+    const pearlAura = document.getElementById('pearlAura');
+    const ringOuter = document.getElementById('ringOuter');
+    const ringInner = document.getElementById('ringInner');
+    const typingStage = document.getElementById('typingStage');
+    const typingLine = document.getElementById('typingLine');
+    const typingText = document.getElementById('typingText');
+    const passwordScreen = document.getElementById('passwordScreen');
+    const pwOwnerLabel = document.getElementById('pwOwnerLabel');
+    const pwForm = document.getElementById('pwForm');
+    const pwInput = document.getElementById('pwInput');
+    const pwDots = document.getElementById('pwDots');
+    const pwHint = document.getElementById('pwHint');
+    const unlockedBanner = document.getElementById('unlockedBanner');
+
+    function updateClock() {
+      const now = new Date();
+      const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+      document.getElementById('pwWeekday').textContent = days[now.getDay()];
+      const h24 = now.getHours();
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      if (state.timeFormat === '12h') {
+        const p = h24 >= 12 ? 'PM' : 'AM';
+        const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+        document.getElementById('pwTime').textContent = `${h12}:${mm} ${p}`;
+      } else {
+        document.getElementById('pwTime').textContent = `${String(h24).padStart(2, '0')}:${mm}`;
+      }
+    }
+    updateClock();
+    setInterval(updateClock, 10000);
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+    const easeInOutCubic = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    const easeOutQuint = (x) => 1 - Math.pow(1 - x, 5);
+
+    function getOrderedThemes() {
+      const targetIdx = BOOT_THEMES.findIndex((t) => t.id === state.landingThemeId);
+      if (targetIdx === -1 || targetIdx === BOOT_THEMES.length - 1) return BOOT_THEMES.slice();
+      const list = BOOT_THEMES.filter((_, i) => i !== targetIdx);
+      list.push(BOOT_THEMES[targetIdx]);
+      return list;
+    }
+
+    function drawWaveCurtain(theme, progress, timeSec, waveCfg, w, h) {
+      if (progress <= 0) return;
+      const eased = easeOutCubic(clamp01(progress));
+      const margin = waveCfg.amp * 1.8 + 24;
+      const baseY = (h + margin) - eased * (h + margin * 2.1);
+      const riseEnvelope = Math.sin(clamp01(progress) * Math.PI);
+      const amp = waveCfg.amp * (0.28 + 0.72 * riseEnvelope);
+
+      const grad = ctx.createLinearGradient(0, Math.max(0, baseY - amp), 0, h);
+      grad.addColorStop(0, theme.c);
+      grad.addColorStop(0.45, theme.b);
+      grad.addColorStop(1, theme.a);
+
+      ctx.beginPath();
+      const steps = Math.max(36, Math.floor(w / 24));
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = u * w;
+        const wave1 = Math.sin(u * Math.PI * waveCfg.freq + timeSec * waveCfg.speed) * amp;
+        const wave2 = Math.cos(u * Math.PI * (waveCfg.freq * 1.65) - timeSec * (waveCfg.speed * 0.75)) * (amp * 0.36);
+        const y = baseY + wave1 + wave2;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h + 10);
+      ctx.lineTo(0, h + 10);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      if (baseY > -amp && baseY < h + amp) {
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = u * w;
+          const wave1 = Math.sin(u * Math.PI * waveCfg.freq + timeSec * waveCfg.speed) * amp;
+          const wave2 = Math.cos(u * Math.PI * (waveCfg.freq * 1.65) - timeSec * (waveCfg.speed * 0.75)) * (amp * 0.36);
+          const y = baseY + wave1 + wave2;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = theme.light
+          ? `rgba(255, 255, 255, ${Math.min(0.85, waveCfg.sheen + 0.25)})`
+          : `rgba(255, 255, 255, ${waveCfg.sheen})`;
+        if (!state.isVirtualBox) {
+          ctx.shadowColor = theme.glow;
+          ctx.shadowBlur = 18;
+        }
+        ctx.stroke();
+
+        const trailingLines = [
+          { dy: 18,  ampMul: 0.78, phase: 0.55, width: 1.5,  alpha: 0.56, color: theme.glow,   blur: 12, segs: [[0.00, 1.00]] },
+          { dy: 44,  ampMul: 0.64, phase: 1.15, width: 1.2,  alpha: 0.44, color: theme.light ? '#ffffff' : theme.glow, blur: 10, segs: [[0.06, 0.44], [0.56, 0.94]] },
+          { dy: 76,  ampMul: 0.52, phase: 1.85, width: 1.05, alpha: 0.36, color: theme.accent, blur: 8,  segs: [[0.14, 0.58], [0.68, 0.92]] },
+          { dy: 114, ampMul: 0.42, phase: 2.55, width: 0.95, alpha: 0.28, color: theme.glow,   blur: 7,  segs: [[0.04, 0.30], [0.40, 0.74], [0.82, 0.97]] },
+          { dy: 158, ampMul: 0.34, phase: 3.25, width: 0.85, alpha: 0.20, color: theme.accent, blur: 6,  segs: [[0.20, 0.52], [0.64, 0.88]] },
+          { dy: 208, ampMul: 0.26, phase: 3.95, width: 0.75, alpha: 0.14, color: '#ffffff',    blur: 4,  segs: [[0.10, 0.36], [0.54, 0.78]] }
+        ];
+        ctx.lineCap = 'round';
+        trailingLines.forEach((line, rIdx) => {
+          const yCenter = baseY + line.dy;
+          if (yCenter < -amp || yCenter > h + amp) return;
+          line.segs.forEach(([uStart, uEnd]) => {
+            const segSteps = Math.max(12, Math.floor(steps * (uEnd - uStart)));
+            ctx.beginPath();
+            for (let i = 0; i <= segSteps; i++) {
+              const u = uStart + (i / segSteps) * (uEnd - uStart);
+              const x = u * w;
+              const w1 = Math.sin(u * Math.PI * (waveCfg.freq + rIdx * 0.16) + timeSec * (waveCfg.speed * (1 - rIdx * 0.05)) + line.phase) * (amp * line.ampMul);
+              const w2 = Math.cos(u * Math.PI * (waveCfg.freq * 1.6) - timeSec * (waveCfg.speed * 0.7) + line.phase * 0.7) * (amp * line.ampMul * 0.32);
+              const y = yCenter + w1 + w2;
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            const segGrad = ctx.createLinearGradient(uStart * w, yCenter, uEnd * w, yCenter);
+            segGrad.addColorStop(0, 'rgba(255,255,255,0)');
+            segGrad.addColorStop(0.18, line.color);
+            segGrad.addColorStop(0.82, line.color);
+            segGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.lineWidth = line.width;
+            ctx.strokeStyle = segGrad;
+            ctx.globalAlpha = line.alpha * (0.45 + 0.55 * riseEnvelope);
+            if (!state.isVirtualBox) {
+              ctx.shadowColor = theme.glow;
+              ctx.shadowBlur = line.blur;
+            }
+            ctx.stroke();
+          });
+        });
+        ctx.restore();
+      }
+    }
+
+    function renderTypingSequence(t, finalTheme) {
+      if (t < T_TYPE_START || t >= T_TYPE_END) {
+        typingStage.style.opacity = '0';
+        return;
+      }
+      const owner = (state.ownerName || 'Owner').trim() || 'Owner';
+      const words = [
+        { text: 'Welcome', start: 4300, end: 4780, brand: false },
+        { text: 'To',      start: 4780, end: 5140, brand: false },
+        { text: 'JUNO',    start: 5140, end: 5640, brand: true  },
+        { text: owner,     start: 5640, end: 6200, brand: false }
+      ];
+      let active = words[words.length - 1];
+      for (const item of words) {
+        if (t >= item.start && t < item.end) { active = item; break; }
+      }
+      const dur = active.end - active.start;
+      const local = t - active.start;
+      const typeFrac = clamp01(local / (dur * 0.52));
+      const chars = Math.max(1, Math.ceil(typeFrac * active.text.length));
+      typingText.textContent = active.text.slice(0, chars);
+      typingLine.classList.toggle('is-brand', active.brand);
+      typingLine.classList.toggle('is-light', finalTheme.light);
+
+      let op = 1;
+      if (local < 70) op = local / 70;
+      else if (active === words[words.length - 1] && local > dur - 180) op = clamp01((dur - local) / 180);
+      else if (local > dur - 65) op = clamp01((dur - local) / 65);
+      typingStage.style.opacity = op.toFixed(3);
+    }
+
+    function renderFrame(t) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const timeSec = t / 1000;
+      const tension = TENSION_PRESETS[state.tension] || TENSION_PRESETS.snappy;
+      const waveCfg = WAVE_PRESETS[state.waveMode] || WAVE_PRESETS.liquid;
+      const orderedThemes = getOrderedThemes();
+      const finalTheme = orderedThemes[orderedThemes.length - 1];
+
+      const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.46, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
+      bgGrad.addColorStop(0, '#101438');
+      bgGrad.addColorStop(0.55, '#070917');
+      bgGrad.addColorStop(1, '#04050c');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      let logoScaleX = 1, logoScaleY = 1, logoY = 0, logoOpacity = 0;
+      let auraOpacity = 0, auraScale = 0.8;
+      let ringOuterOpacity = 0, ringOuterScale = 1;
+      let ringInnerOpacity = 0, ringInnerScale = 1;
+
+      if (t < T_APPEAR_END) {
+        const p = easeOutCubic(clamp01(t / T_APPEAR_END));
+        logoOpacity = p;
+        logoScaleX = logoScaleY = 0.84 + 0.16 * p;
+        logoY = (1 - p) * 14;
+        auraOpacity = p * 0.48;
+        auraScale = 0.75 + 0.25 * p;
+      } else if (t < T_PULL_END) {
+        const raw = clamp01((t - T_APPEAR_END) / (T_PULL_END - T_APPEAR_END));
+        const p = easeInOutCubic(raw);
+        const s = 1 - (1 - tension.minScale) * p;
+        logoOpacity = 1;
+        logoScaleX = s * (1 + 0.08 * p);
+        logoScaleY = s * (1 - 0.07 * p);
+        logoY = tension.pullY * p;
+        auraOpacity = 0.48 + 0.44 * p;
+        auraScale = 1.0 - 0.35 * p;
+        ringOuterOpacity = Math.sin(raw * Math.PI) * 0.65;
+        ringOuterScale = 1.55 - 0.88 * p;
+        ringInnerOpacity = Math.sin(raw * Math.PI) * 0.55;
+        ringInnerScale = 1.25 - 0.68 * p;
+      } else if (t < T_LAUNCH_END) {
+        const raw = clamp01((t - T_PULL_END) / (T_LAUNCH_END - T_PULL_END));
+        const p = easeOutQuint(raw);
+        const s = tension.minScale + (tension.launchScale - tension.minScale) * p;
+        logoScaleX = s * (1 - 0.05 * Math.sin(p * Math.PI));
+        logoScaleY = s * (1 + 0.08 * Math.sin(p * Math.PI));
+        logoY = tension.pullY + (tension.pushY - tension.pullY) * p;
+        logoOpacity = raw < 0.55 ? 1 : clamp01(1 - (raw - 0.55) / 0.45);
+        auraOpacity = (1 - raw) * 0.95;
+        auraScale = 0.65 + 1.45 * p;
+        ringOuterOpacity = (1 - raw) * 0.85;
+        ringOuterScale = 0.72 + raw * 2.25;
+        ringInnerOpacity = Math.max(0, 1 - raw * 1.25) * 0.7;
+        ringInnerScale = 0.62 + raw * 1.65;
+      }
+
+      logoRig.style.opacity = logoOpacity.toFixed(3);
+      logoRig.style.transform = `translateY(${logoY.toFixed(2)}px)`;
+      logoSlot.style.transform = `scale(${logoScaleX.toFixed(4)}, ${logoScaleY.toFixed(4)})`;
+      pearlAura.style.opacity = auraOpacity.toFixed(3);
+      pearlAura.style.transform = `scale(${auraScale.toFixed(3)})`;
+      ringOuter.style.opacity = ringOuterOpacity.toFixed(3);
+      ringOuter.style.transform = `scale(${ringOuterScale.toFixed(3)})`;
+      ringInner.style.opacity = ringInnerOpacity.toFixed(3);
+      ringInner.style.transform = `scale(${ringInnerScale.toFixed(3)})`;
+
+      const stepMs = T_WAVES_DUR / orderedThemes.length;
+      const riseDurMs = stepMs * 1.85;
+
+      if (t >= T_WAVES_START) {
+        const rel = t - T_WAVES_START;
+        const activeIdx = Math.min(orderedThemes.length - 1, Math.floor(rel / stepMs));
+        const activeTheme = orderedThemes[activeIdx];
+
+        let lastFullIdx = -1;
+        for (let i = 0; i < orderedThemes.length; i++) {
+          if ((rel - i * stepMs) / riseDurMs >= 1) lastFullIdx = i;
+        }
+        const startDraw = Math.max(0, lastFullIdx);
+        for (let i = startDraw; i < orderedThemes.length; i++) {
+          const p = (rel - i * stepMs) / riseDurMs;
+          if (p > 0) drawWaveCurtain(orderedThemes[i], Math.min(1, p), timeSec + i * 0.42, waveCfg, w, h);
+        }
+
+        const activeBrandInk = (window.JUNO_THEMES && window.JUNO_THEMES[activeTheme.id] && window.JUNO_THEMES[activeTheme.id].brandInk) || '#ffffff';
+        document.documentElement.style.setProperty('--accent', activeTheme.accent);
+        document.documentElement.style.setProperty('--brand-ink', activeBrandInk);
+        document.documentElement.style.setProperty('--accent-text', activeTheme.light ? activeTheme.accent : activeTheme.glow);
+        document.documentElement.style.setProperty('--accent-soft', activeTheme.accent + '55');
+      }
+
+      renderTypingSequence(t, finalTheme);
+
+      const finalBrandInk = (window.JUNO_THEMES && window.JUNO_THEMES[finalTheme.id] && window.JUNO_THEMES[finalTheme.id].brandInk) || '#ffffff';
+      pwOwnerLabel.textContent = (state.ownerName || 'Owner').trim() || 'Owner';
+      passwordScreen.classList.toggle('light-theme', finalTheme.light);
+      unlockedBanner.classList.toggle('light-theme', finalTheme.light);
+      document.documentElement.style.setProperty('color-scheme', finalTheme.light ? 'light' : 'dark');
+      document.documentElement.style.setProperty('--brand-ink', finalBrandInk);
+      document.documentElement.style.setProperty('--text', finalTheme.light ? '#102033' : '#eef1ff');
+      document.documentElement.style.setProperty('--muted', finalTheme.light ? 'rgba(16,32,51,0.62)' : 'rgba(226,232,255,0.64)');
+
+      if (state.mode !== 'preview' && t >= T_PW_START && !state.unlocked) {
+        const fp = easeOutCubic(clamp01((t - T_PW_START) / (T_TOTAL - T_PW_START)));
+        passwordScreen.style.opacity = fp.toFixed(3);
+        passwordScreen.classList.toggle('interactive', fp > 0.65);
+        if (fp >= 0.95 && !state.pwFocusedOnce) {
+          state.pwFocusedOnce = true;
+          pwInput.focus();
+        }
+      } else if (!state.unlocked) {
+        passwordScreen.style.opacity = '0';
+        passwordScreen.classList.remove('interactive');
+      }
+    }
+
+    function stopBootWatchdog() {
+      if (state.watchdogTimer !== null) {
+        clearInterval(state.watchdogTimer);
+        state.watchdogTimer = null;
+      }
+    }
+
+    function advanceTimeline(nowTs) {
+      if (!state.playing) return;
+      if (state.startPerfTs === null) state.startPerfTs = nowTs;
+      // Real wall-clock elapsed time guarantees exact 6.90s completion even under VM software rendering
+      state.elapsed = Math.max(0, nowTs - state.startPerfTs);
+      if (state.elapsed >= T_TOTAL) {
+        state.elapsed = T_TOTAL;
+        state.playing = false;
+        stopBootWatchdog();
+        renderFrame(state.elapsed);
+        if (state.mode === 'preview' && !state.previewClosed) {
+          state.previewClosed = true;
+          setTimeout(() => postLock({ action: 'previewComplete' }), 180);
+        }
+        return;
+      }
+      renderFrame(state.elapsed);
+    }
+
+    function tick(ts) {
+      if (!state.playing) return;
+      advanceTimeline(ts);
+      if (state.playing) {
+        requestAnimationFrame(tick);
+      }
+    }
+
+    function renderPwDots(val) {
+      const targetLen = Math.min(val.length, 18);
+      while (pwDots.children.length > targetLen) pwDots.removeChild(pwDots.lastElementChild);
+      while (pwDots.children.length < targetLen) {
+        const d = document.createElement('span');
+        d.className = 'pw-dot';
+        pwDots.appendChild(d);
+      }
+    }
+
+    pwInput.addEventListener('input', (e) => {
+      renderPwDots(e.target.value);
+      pwForm.classList.remove('typing-pulse');
+      void pwForm.offsetWidth;
+      pwForm.classList.add('typing-pulse');
+      clearTimeout(pwForm._pt);
+      pwForm._pt = setTimeout(() => pwForm.classList.remove('typing-pulse'), 260);
+    });
+
+    pwForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (state.verifying || state.unlocked) return;
+      const val = pwInput.value;
+      if (!val) {
+        pwForm.classList.remove('error-shake');
+        void pwForm.offsetWidth;
+        pwForm.classList.add('error-shake');
+        pwHint.textContent = 'Enter a passphrase to unlock';
+        setTimeout(() => pwForm.classList.remove('error-shake'), 420);
+        return;
+      }
+      state.verifying = true;
+      passwordScreen.classList.add('verifying');
+      pwForm.classList.add('verifying');
+      pwHint.textContent = '';
+      // Forward passphrase strictly in-process to host libpam FFI (never logged)
+      postLock({ action: 'authenticate', passphrase: val });
+      pwInput.value = '';
+    });
+
+    window.__junoAuthResult = function (ok, message) {
+      state.verifying = false;
+      if (ok) {
+        state.unlocked = true;
+        renderPwDots('');
+        passwordScreen.classList.add('unlocked');
+        const name = (state.ownerName || 'Owner').trim() || 'Owner';
+        unlockedBanner.textContent = `Unlocked · Welcome, ${name}`;
+        unlockedBanner.classList.add('show');
+        setTimeout(() => postLock({ action: 'unlockComplete' }), 480);
+      } else {
+        passwordScreen.classList.remove('verifying');
+        pwForm.classList.remove('verifying', 'error-shake');
+        void pwForm.offsetWidth;
+        pwForm.classList.add('error-shake');
+        renderPwDots('');
+        pwHint.textContent = message || 'Incorrect passphrase — try again';
+        setTimeout(() => {
+          pwForm.classList.remove('error-shake');
+          pwInput.focus();
+        }, 420);
+      }
+    };
+
+    window.__junoLockInit = function (cfg) {
+      if (!cfg) return;
+      state.mode = cfg.mode || 'boot';
+      state.ownerName = cfg.ownerName || cfg.username || 'Owner';
+      state.landingThemeId = cfg.finalTheme || 'sill';
+      state.tension = cfg.tension || 'snappy';
+      state.waveMode = cfg.waveMode || 'liquid';
+      state.isCompact = Boolean(cfg.isCompact);
+      state.isVirtualBox = Boolean(cfg.isVirtualBox);
+      document.body.classList.toggle('vm-soft', state.isVirtualBox || state.isCompact);
+      state.timeFormat = cfg.timeFormat || '24h';
+      updateClock();
+      stopBootWatchdog();
+
+      if (state.mode === 'lock' || (state.mode === 'boot' && (state.isCompact || cfg.bootEnabled === false))) {
+        state.elapsed = T_TOTAL;
+        state.playing = false;
+        renderFrame(T_TOTAL);
+      } else {
+        state.elapsed = 0;
+        state.playing = true;
+        state.startPerfTs = performance.now();
+        renderFrame(0);
+        requestAnimationFrame(tick);
+        // Software-renderer watchdog ensures timeline advances smoothly even if rAF throttles in VM
+        state.watchdogTimer = setInterval(() => {
+          if (state.playing) advanceTimeline(performance.now());
+          else stopBootWatchdog();
+        }, 33);
+      }
+    };
+
+    passwordScreen.addEventListener('mousedown', (e) => {
+      if (e.target !== pwInput && !e.target.closest('button') && !state.unlocked) {
+        setTimeout(() => pwInput.focus(), 0);
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.mode === 'preview') {
+        postLock({ action: 'previewComplete' });
+        return;
+      }
+      if (
+        passwordScreen.classList.contains('interactive') &&
+        !state.unlocked &&
+        !state.verifying &&
+        document.activeElement !== pwInput &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.metaKey
+      ) {
+        if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter') {
+          pwInput.focus();
+        }
+      }
+    });
+
+    // Notify host WebKit controller that lock.html is ready
+    if (!postLock({ action: 'ready' })) {
+      // Standalone browser preview fallback
+      window.__junoLockInit({ mode: 'boot', ownerName: 'Owner', finalTheme: 'sill' });
+    }
+  </script>
+</body>
+</html>

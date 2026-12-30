@@ -99,6 +99,70 @@ description = "Launch Devifer — 3-pane Liquid Glass code-project explorer with
 handler = "builtin:launch_devifer"
 show_in_guide = true
 
+[[commands]]
+id = "game-on"
+trigger = "jn /game on"
+category = "Game Mode"
+description = "Enter Juno Game Mode (pause desktop FX, auto-hide dock, DND, profile tuning)"
+handler = "builtin:game_mode"
+show_in_guide = true
+
+[[commands]]
+id = "game-off"
+trigger = "jn /game off"
+category = "Game Mode"
+description = "Exit Juno Game Mode and restore desktop, dock, and power profile"
+handler = "builtin:game_mode"
+show_in_guide = true
+
+[[commands]]
+id = "game-status"
+trigger = "jn /game status"
+category = "Game Mode"
+description = "Show active Juno Game Mode status, profile guards, and runtime state"
+handler = "builtin:game_mode"
+show_in_guide = true
+
+[[commands]]
+id = "game-run"
+trigger = "jn /game run"
+category = "Game Mode"
+description = "Launch a game wrapped in crash-safe Juno Game Mode (--hud, --keep-bridge)"
+handler = "builtin:game_mode"
+show_in_guide = true
+
+[[commands]]
+id = "update-check"
+trigger = "jn /update check"
+category = "System Updates"
+description = "Check origin for newer Juno OS cloud releases (read-only git ls-remote)"
+handler = "builtin:juno_update"
+show_in_guide = true
+
+[[commands]]
+id = "update-apply"
+trigger = "jn /update apply"
+category = "System Updates"
+description = "Create Timeshift snapshot, fast-forward repo, and redeploy changed layers"
+handler = "builtin:juno_update"
+show_in_guide = true
+
+[[commands]]
+id = "update-status"
+trigger = "jn /update status"
+category = "System Updates"
+description = "Show current Juno OS version, commit, channel, and rollback snapshot"
+handler = "builtin:juno_update"
+show_in_guide = true
+
+[[commands]]
+id = "update-rollback"
+trigger = "jn /update rollback"
+category = "System Updates"
+description = "Preview or restore the pre-update Timeshift rsync snapshot (--confirm)"
+handler = "builtin:juno_update"
+show_in_guide = true
+
 # ------------------------------------------------------------------
 # Example User-Extensible Personal Command (uncomment to enable)
 # ------------------------------------------------------------------

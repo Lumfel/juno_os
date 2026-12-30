@@ -102,7 +102,11 @@ class TestWrapperSpecsAndAssets(unittest.TestCase):
             self.assertIn("window.pywebview", js)
             self.assertIn("juno:navigate-studio", js)
             self.assertIn("__junoSetWindowActive", js)
+            self.assertIn("header.pc-titlebar { padding-right: 104px !important; }", js)
             self.assertNotIn("__JUNO_INITIAL_PAGE__", js)
+        for spec in APP_VIEWS.values():
+            self.assertLessEqual(spec.width, 1180, f"{spec.view_id} width exceeds 1180")
+            self.assertLessEqual(spec.height, 690, f"{spec.view_id} height exceeds 690")
 
     def test_real_clam_pearl_svg_and_monochrome_css(self) -> None:
         self.assertTrue(CLAM_PEARL_SVG_PATH.is_file())
@@ -115,6 +119,17 @@ class TestWrapperSpecsAndAssets(unittest.TestCase):
         css = build_window_css("cool")
         self.assertIn("0.8px solid", css)
         self.assertIn(".juno-win-btn", css)
+        self.assertIn(".juno-drag-strip", css)
+        self.assertIn("min-width: 320px;", css)
+        self.assertIn("min-height: 24px;", css)
+        self.assertNotIn(".juno-app-header", css)
+        app_py = (BRIDGE_ROOT / "wrapper" / "juno_app.py").read_text(encoding="utf-8")
+        self.assertIn("GLib.timeout_add(1500, _watch_shell_theme)", app_py)
+        self.assertIn('os.environ.setdefault("GTK_A11Y", "none")', app_py)
+        self.assertIn('os.environ.setdefault("GSK_RENDERER", "ngl")', app_py)
+        self.assertIn("minimize-window", app_py)
+        self.assertIn("toggle-maximize", app_py)
+        self.assertIn("KEY_F11", app_py)
 
     def test_bridge_status_route_precedes_spa_catchall(self) -> None:
         class _FakeRoute:

@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Juno OS — 24-Hour Dynamic Theme Wallpaper</title>
+<style>
+  :root {
+    --bg-a: #c2d3e6;
+    --bg-b: #d9e5f2;
+    --bg-c: #eef4fa;
+    --accent: #1d5a94;
+    --ink: #102033;
+    --ink-muted: rgba(16, 32, 51, 0.66);
+    --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.72), rgba(238, 244, 250, 0.56));
+    --glass-border: rgba(16, 32, 51, 0.14);
+    --glass-highlight: rgba(255, 255, 255, 0.85);
+    --pill-active-bg: rgba(29, 90, 148, 0.14);
+    --shadow: 0 14px 36px rgba(10, 18, 34, 0.16);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0b0b0d;
+    color: var(--ink);
+    user-select: none;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(160deg, var(--bg-a) 0%, var(--bg-b) 48%, var(--bg-c) 100%);
+    overflow: hidden;
+  }
+
+  #fxCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+
+  #grainLayer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.085;
+    background-repeat: repeat;
+    background-size: 128px 128px;
+  }
+
+  /* Centered Mond Clock */
+  .clock-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 84px;
+    pointer-events: none;
+    text-align: center;
+    transition: color 360ms ease;
+  }
+
+  .clock-day {
+    font-size: clamp(1.9rem, 4.4vw, 3.35rem);
+    font-weight: 300;
+    letter-spacing: 0.34em;
+    padding-left: 0.34em;
+    line-height: 1.15;
+    color: var(--ink);
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.10);
+  }
+
+  .clock-date {
+    margin-top: 10px;
+    font-size: clamp(0.72rem, 1.15vw, 0.9rem);
+    font-weight: 500;
+    letter-spacing: 0.26em;
+    padding-left: 0.26em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+
+  .clock-time {
+    margin-top: 12px;
+    font-size: clamp(1.15rem, 2vw, 1.55rem);
+    font-weight: 400;
+    letter-spacing: 0.18em;
+    padding-left: 0.18em;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .phase-pill {
+    margin-top: 22px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--glass-bg);
+    border: 0.8px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, 0.10);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
+    transition: opacity 260ms ease;
+  }
+
+  .phase-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  /* Floating Top-Right Minimal HUD Toggle */
+  .top-actions {
+    position: fixed;
+    top: 18px;
+    right: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 20;
+  }
+
+  .glass-btn {
+    appearance: none;
+    border: 0.8px solid var(--glass-border);
+    background: var(--glass-bg);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), 0 6px 16px rgba(0, 0, 0, 0.12);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: transform 160ms ease-out, background 180ms ease, border-color 180ms ease, opacity 200ms ease;
+  }
+
+  .glass-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .glass-btn:active {
+    transform: scale(0.97);
+  }
+
+  .glass-btn.active {
+    background: var(--pill-active-bg);
+    border-color: var(--accent);
+  }
+
+  /* Bottom Floating 24-Hour Scrubber Dock */
+  .dock-container {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 18px;
+    display: flex;
+    justify-content: center;
+    z-index: 20;
+    pointer-events: none;
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  }
+
+  body.hud-hidden .dock-container,
+  body.hud-hidden .phase-pill,
+  body.hud-hidden .perf-group {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(18px);
+  }
+
+  .dock-pill {
+    pointer-events: auto;
+    width: min(880px, 100%);
+    background: var(--glass-bg);
+    border: 0.8px solid var(--glass-border);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
+    border-radius: 22px;
+    padding: 12px 16px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .dock-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .brand-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .juno-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 0.8px solid var(--glass-border);
+    background: rgba(90, 95, 214, 0.08);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: var(--ink);
+  }
+
+  .theme-caption {
+    font-size: 12px;
+    color: var(--ink-muted);
+    font-weight: 400;
+  }
+
+  .theme-caption strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .controls-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-btn {
+    appearance: none;
+    border: 0.8px solid var(--glass-border);
+    background: transparent;
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 150ms ease, border-color 150ms ease;
+  }
+
+  .ctrl-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .ctrl-btn.active {
+    background: var(--pill-active-bg);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .scrubber-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .slider-track-box {
+    position: relative;
+    height: 22px;
+    display: flex;
+    align-items: center;
+  }
+
+  .gradient-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(90deg,
+      #17171a 0%,
+      #1d1b33 10.4%,
+      #0f2342 20.8%,
+      #7d3c50 29.2%,
+      #d9e5f2 39.6%,
+      #eef4fa 50%,
+      #13233b 60.4%,
+      #e8a117 70.8%,
+      #c9453b 79.2%,
+      #a84217 85.4%,
+      #353a9c 93.8%,
+      #17171a 100%
+    );
+    border: 0.8px solid var(--glass-border);
+    pointer-events: none;
+  }
+
+  input[type="range"]#timeSlider {
+    position: relative;
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    cursor: pointer;
+    z-index: 2;
+    height: 22px;
+  }
+
+  input[type="range"]#timeSlider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid var(--accent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+  }
+
+  input[type="range"]#timeSlider::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid var(--accent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+  }
+
+  .stops-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px 5px;
+    padding-bottom: 1px;
+  }
+
+  .stops-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stop-chip {
+    appearance: none;
+    border: 0.8px solid transparent;
+    background: transparent;
+    color: var(--ink-muted);
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+
+  .stop-chip:hover {
+    color: var(--ink);
+    border-color: var(--glass-border);
+  }
+
+  .stop-chip.active {
+    color: var(--ink);
+    background: var(--pill-active-bg);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .stop-swatch {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .icon-svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    stroke-width: 1.25;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 640px) {
+    .dock-pill {
+      padding: 10px 12px;
+      border-radius: 18px;
+    }
+    .theme-caption {
+      display: none;
+    }
+    .clock-wrap {
+      padding-bottom: 120px;
+    }
+  }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="fxCanvas"></canvas>
+    <div id="grainLayer"></div>
+
+    <div class="clock-wrap">
+      <div class="clock-day" id="clockDay">TUESDAY</div>
+      <div class="clock-date" id="clockDate">29 DECEMBER 2026</div>
+      <div class="clock-time" id="clockTime">09:30</div>
+      <div class="phase-pill">
+        <span class="phase-dot"></span>
+        <span id="phaseLabel">WINDOW SILL · MORNING LIGHT</span>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <div class="perf-group" style="display:flex;gap:6px;">
+        <button class="glass-btn active" id="btnPerfFull" type="button" title="60 FPS Full Edition">60fps</button>
+        <button class="glass-btn" id="btnPerfVm" type="button" title="30 FPS VirtualBox Mode">30fps</button>
+        <button class="glass-btn" id="btnPerfCompact" type="button" title="Static Celeron Compact Mode">Compact</button>
+      </div>
+      <button class="glass-btn" id="btnHideHud" type="button" title="Toggle HUD (H)">
+        <svg class="icon-svg" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span id="hideHudText">Hide HUD</span>
+      </button>
+    </div>
+
+    <div class="dock-container">
+      <div class="dock-pill">
+        <div class="dock-top-row">
+          <div class="brand-left">
+            <span class="juno-badge">
+              <!-- Authentic 5-path Cool Ambient Clam & Pearl SVG locked to #5a5fd6 / #b6c0ff -->
+              <svg width="15" height="16" viewBox="0 0 59.11 61.82" fill="none" aria-hidden="true">
+                <path d="M29.55 3C16.2 3 5.4 13.8 5.4 27.15c0 11.4 7.9 20.95 18.5 23.45 1.85.44 3.74.66 5.65.66 13.35 0 24.15-10.8 24.15-24.11C53.7 13.8 42.9 3 29.55 3z" stroke="#b6c0ff" stroke-width="3.2" fill="rgba(182,192,255,0.16)"/>
+                <path d="M12.5 34.5c4.2 6.8 10.6 10.7 17.05 10.7 6.45 0 12.85-3.9 17.05-10.7" stroke="#b6c0ff" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M15.2 21.8c3.6-4.9 8.7-7.8 14.35-7.8 5.65 0 10.75 2.9 14.35 7.8" stroke="#b6c0ff" stroke-width="2.2" stroke-linecap="round" opacity="0.82"/>
+                <path d="M20.4 51.6c2.7 4.4 5.9 7.2 9.15 7.2 3.25 0 6.45-2.8 9.15-7.2" stroke="#b6c0ff" stroke-width="2.6" stroke-linecap="round"/>
+                <circle cx="29.55" cy="28.2" r="7.4" fill="#5a5fd6" stroke="#b6c0ff" stroke-width="1.8"/>
+              </svg>
+              JUNO 24H
+            </span>
+            <span class="theme-caption" id="themeCaption">
+              <strong>Window Sill</strong> · blending into Raining Paris
+            </span>
+          </div>
+
+          <div class="controls-right">
+            <button class="ctrl-btn active" id="btnPlay" type="button">
+              <svg class="icon-svg" id="playIcon" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>
+              <span id="playLabel">Pause</span>
+            </button>
+            <button class="ctrl-btn" id="btnLive" type="button">Live Clock</button>
+            <button class="ctrl-btn" id="btnSpeedSlow" type="button">15m/s</button>
+            <button class="ctrl-btn active" id="btnSpeedFast" type="button">1h/s</button>
+          </div>
+        </div>
+
+        <div class="scrubber-wrap">
+          <div class="slider-track-box">
+            <div class="gradient-rail"></div>
+            <input id="timeSlider" type="range" min="0" max="1439.9" step="0.5" value="570" aria-label="Time of day">
+          </div>
+          <div class="stops-row" id="stopsRow"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // All 10 official Juno themes mapped to a 24-hour circadian arc (minutes 0..1440)
+  // Colors match canonical vendor/juno_v2 palettes + airy Window Sill prototype tuple
+  const STOPS = [
+    { id: 'mirage',  name: 'Sleep Mirage',     mood: 'Quiet Midnight',   hour: 0.0,  a: '#0b0b0d', b: '#17171a', c: '#36363d', accent: '#9e9ea8', light: false, fx: 'mist'     },
+    { id: 'far',     name: 'Far Side',         mood: 'Deep Night',       hour: 2.5,  a: '#12101c', b: '#1d1b33', c: '#3b3c70', accent: '#4a5cc0', light: false, fx: 'stars'    },
+    { id: 'paul',    name: "Paul's Blue",      mood: 'Blue Hour',        hour: 5.0,  a: '#0a1329', b: '#0f2342', c: '#1a3f6b', accent: '#0b72a8', light: false, fx: 'horizon'  },
+    { id: 'cherry',  name: 'Cherry Bough',     mood: 'Rosy Dawn',        hour: 7.0,  a: '#1a0c13', b: '#2d1521', c: '#7d3c50', accent: '#b03d59', light: false, fx: 'petals'   },
+    { id: 'sill',    name: 'Window Sill',      mood: 'Morning Light',    hour: 9.5,  a: '#c2d3e6', b: '#d9e5f2', c: '#eef4fa', accent: '#1d5a94', light: true,  fx: 'sunbeams' },
+    { id: 'sill2',   name: 'Window Sill',      mood: 'High Noon',        hour: 12.2, a: '#c7d8ea', b: '#dde8f4', c: '#f2f7fc', accent: '#1d5a94', light: true,  fx: 'sunbeams', hideChip: true },
+    { id: 'paris',   name: 'Raining Paris',    mood: 'Afternoon Shower', hour: 14.5, a: '#070c17', b: '#13233b', c: '#365884', accent: '#286aa4', light: false, fx: 'rain'     },
+    { id: 'golden',  name: 'Golden Shadows',   mood: 'Golden Hour',      hour: 17.0, a: '#070a47', b: '#10146e', c: '#2f35b8', accent: '#e8a117', light: false, fx: 'golden'   },
+    { id: 'warm',    name: 'Warm Hue',         mood: 'Crimson Dusk',     hour: 19.0, a: '#151236', b: '#221c5a', c: '#46399c', accent: '#c9453b', light: false, fx: 'embers'   },
+    { id: 'lantern', name: 'Japanese Lantern', mood: 'Lantern Evening',  hour: 20.5, a: '#110a06', b: '#21150e', c: '#593520', accent: '#a84217', light: false, fx: 'lanterns' },
+    { id: 'cool',    name: 'Cool Ambient',     mood: 'Late Night Wave',  hour: 22.5, a: '#0e1030', b: '#181b4a', c: '#353a9c', accent: '#5a5fd6', light: false, fx: 'aurora'   }
+  ];
+
+  // Utility color math
+  function hexToRgb(hex) {
+    const clean = hex.replace('#', '');
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16)
+    ];
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t) {
+    return t * t * (3 - 2 * t);
+  }
+
+  function lerpRgb(c1, c2, t) {
+    return [
+      Math.round(lerp(c1[0], c2[0], t)),
+      Math.round(lerp(c1[1], c2[1], t)),
+      Math.round(lerp(c1[2], c2[2], t))
+    ];
+  }
+
+  function rgbStr(rgb, alpha) {
+    return alpha === undefined
+      ? `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+      : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+  }
+
+  const parsedStops = STOPS.map(s => ({
+    ...s,
+    min: s.hour * 60,
+    rgbA: hexToRgb(s.a),
+    rgbB: hexToRgb(s.b),
+    rgbC: hexToRgb(s.c),
+    rgbAcc: hexToRgb(s.accent)
+  }));
+
+  function sampleTimeline(minutes) {
+    const m = ((minutes % 1440) + 1440) % 1440;
+    let idx = parsedStops.length - 1;
+    for (let i = 0; i < parsedStops.length; i++) {
+      if (m >= parsedStops[i].min) idx = i;
+    }
+    const curr = parsedStops[idx];
+    const next = parsedStops[(idx + 1) % parsedStops.length];
+    const nextMin = next.min > curr.min ? next.min : next.min + 1440;
+    const span = nextMin - curr.min;
+    const elapsed = m >= curr.min ? (m - curr.min) : (m + 1440 - curr.min);
+    const rawT = Math.max(0, Math.min(1, elapsed / span));
+    const t = smoothstep(rawT);
+
+    const a = lerpRgb(curr.rgbA, next.rgbA, t);
+    const b = lerpRgb(curr.rgbB, next.rgbB, t);
+    const c = lerpRgb(curr.rgbC, next.rgbC, t);
+    const accent = lerpRgb(curr.rgbAcc, next.rgbAcc, t);
+
+    // Perceived luminance of mid-stop b determines light vs dark ink smoothly
+    const lum = (0.2126 * b[0] + 0.7152 * b[1] + 0.0722 * b[2]) / 255;
+    const isLight = lum > 0.56;
+
+    // Crossfade weights for active ambient FX
+    const fxWeights = {};
+    fxWeights[curr.fx] = (fxWeights[curr.fx] || 0) + (1 - t);
+    fxWeights[next.fx] = (fxWeights[next.fx] || 0) + t;
+
+    return { curr, next, t, a, b, c, accent, isLight, fxWeights, minutes: m };
+  }
+
+  // DOM references
+  const root = document.documentElement;
+  const canvas = document.getElementById('fxCanvas');
+  const ctx = canvas.getContext('2d');
+  const grainLayer = document.getElementById('grainLayer');
+  const clockDay = document.getElementById('clockDay');
+  const clockDate = document.getElementById('clockDate');
+  const clockTime = document.getElementById('clockTime');
+  const phaseLabel = document.getElementById('phaseLabel');
+  const themeCaption = document.getElementById('themeCaption');
+  const timeSlider = document.getElementById('timeSlider');
+  const stopsRow = document.getElementById('stopsRow');
+  const btnPlay = document.getElementById('btnPlay');
+  const playLabel = document.getElementById('playLabel');
+  const playIcon = document.getElementById('playIcon');
+  const btnLive = document.getElementById('btnLive');
+  const btnSpeedSlow = document.getElementById('btnSpeedSlow');
+  const btnSpeedFast = document.getElementById('btnSpeedFast');
+  const btnHideHud = document.getElementById('btnHideHud');
+  const hideHudText = document.getElementById('hideHudText');
+  const btnPerfFull = document.getElementById('btnPerfFull');
+  const btnPerfVm = document.getElementById('btnPerfVm');
+  const btnPerfCompact = document.getElementById('btnPerfCompact');
+
+  // Pre-render 128x128 static film grain once (zero per-frame SVG filter cost)
+  function initGrain() {
+    const gCanvas = document.createElement('canvas');
+    gCanvas.width = 128;
+    gCanvas.height = 128;
+    const gCtx = gCanvas.getContext('2d');
+    const img = gCtx.createImageData(128, 128);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.floor(Math.random() * 255);
+      d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 28;
+    }
+    gCtx.putImageData(img, 0, 0);
+    grainLayer.style.backgroundImage = `url(${gCanvas.toDataURL('image/png')})`;
+  }
+  initGrain();
+
+  // Build clickable 10-theme timeline chips
+  const chipButtons = [];
+  parsedStops.forEach(stop => {
+    if (stop.hideChip) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stop-chip';
+    btn.dataset.id = stop.id;
+    const hh = String(Math.floor(stop.hour)).padStart(2, '0');
+    const mm = String(Math.round((stop.hour % 1) * 60)).padStart(2, '0');
+    btn.innerHTML = `<span class="stop-swatch" style="background:${stop.accent}"></span>${hh}:${mm} ${stop.name}`;
+    btn.addEventListener('click', () => {
+      state.liveMode = false;
+      state.minutes = stop.min;
+      updateSpeedButtons();
+      syncThemeUI(sampleTimeline(state.minutes));
+      if (state.perf === 'compact') renderFrame(performance.now());
+    });
+    stopsRow.appendChild(btn);
+    chipButtons.push({ id: stop.id, el: btn });
+  });
+
+  // Procedural particle pools (allocated once — zero GC churn)
+  const stars = Array.from({ length: 85 }, () => ({
+    x: Math.random(), y: Math.random() * 0.78,
+    r: 0.6 + Math.random() * 1.45,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.4 + Math.random() * 1.2
+  }));
+
+  const dust = Array.from({ length: 34 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: 1.2 + Math.random() * 2.4,
+    vx: 0.004 + Math.random() * 0.008,
+    vy: -0.002 - Math.random() * 0.005,
+    phase: Math.random() * Math.PI * 2
+  }));
+
+  const petals = Array.from({ length: 26 }, () => ({
+    x: Math.random(), y: Math.random(),
+    size: 4 + Math.random() * 5.5,
+    vx: 0.014 + Math.random() * 0.016,
+    vy: 0.018 + Math.random() * 0.022,
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 1.6
+  }));
+
+  const rainDrops = Array.from({ length: 78 }, () => ({
+    x: Math.random(), y: Math.random(),
+    len: 18 + Math.random() * 34,
+    speed: 0.48 + Math.random() * 0.42
+  }));
+
+  const lanterns = Array.from({ length: 16 }, () => ({
+    x: 0.08 + Math.random() * 0.84,
+    y: Math.random(),
+    size: 8 + Math.random() * 11,
+    vy: 0.010 + Math.random() * 0.014,
+    sway: Math.random() * Math.PI * 2
+  }));
+
+  const birds = Array.from({ length: 4 }, (_, i) => ({
+    x: 0.15 + i * 0.18,
+    y: 0.16 + (i % 2) * 0.06,
+    scale: 0.75 + (i % 3) * 0.18,
+    speed: 0.011 + i * 0.002,
+    flap: i * 1.4
+  }));
+
+  // App state
+  const state = {
+    minutes: 9.5 * 60,     // Starts on Window Sill (09:30)
+    playing: true,
+    liveMode: false,
+    speedMinPerSec: 60,    // 1h/s default showcase (24s full day)
+    perf: 'full',          // 'full' (60fps) | 'vm' (30fps) | 'compact' (static)
+    hudHidden: false,
+    lastFrameTs: 0,
+    lastRenderTs: 0,
+    lastCssKey: ''
+  };
+
+  // Set real date label
+  const now = new Date();
+  const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+  const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+  clockDay.textContent = days[now.getDay()];
+  clockDate.textContent = `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
+
+  function formatHHMM(totalMin) {
+    const m = Math.floor(((totalMin % 1440) + 1440) % 1440);
+    const hh = String(Math.floor(m / 60)).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function syncThemeUI(sample) {
+    const { curr, next, a, b, c, accent, isLight, minutes } = sample;
+    const cssKey = `${a.join(',')}|${b.join(',')}|${c.join(',')}|${isLight ? 1 : 0}`;
+    if (cssKey !== state.lastCssKey) {
+      state.lastCssKey = cssKey;
+      root.style.setProperty('--bg-a', rgbStr(a));
+      root.style.setProperty('--bg-b', rgbStr(b));
+      root.style.setProperty('--bg-c', rgbStr(c));
+      root.style.setProperty('--accent', rgbStr(accent));
+      if (isLight) {
+        root.style.setProperty('--ink', '#102033');
+        root.style.setProperty('--ink-muted', 'rgba(16, 32, 51, 0.66)');
+        root.style.setProperty('--glass-bg', 'linear-gradient(155deg, rgba(255, 255, 255, 0.74), rgba(238, 244, 250, 0.58))');
+        root.style.setProperty('--glass-border', 'rgba(16, 32, 51, 0.14)');
+        root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.88)');
+        root.style.setProperty('--pill-active-bg', rgbStr(accent, 0.14));
+      } else {
+        root.style.setProperty('--ink', '#eef3ff');
+        root.style.setProperty('--ink-muted', 'rgba(238, 243, 255, 0.64)');
+        root.style.setProperty('--glass-bg', 'linear-gradient(155deg, rgba(18, 24, 44, 0.74), rgba(11, 15, 30, 0.62))');
+        root.style.setProperty('--glass-border', 'rgba(255, 255, 255, 0.14)');
+        root.style.setProperty('--glass-highlight', 'rgba(255, 255, 255, 0.16)');
+        root.style.setProperty('--pill-active-bg', rgbStr(accent, 0.28));
+      }
+    }
+
+    clockTime.textContent = formatHHMM(minutes);
+    timeSlider.value = String(minutes.toFixed(1));
+    const displayStop = sample.t >= 0.55 ? next : curr;
+    phaseLabel.textContent = `${displayStop.name.toUpperCase()} · ${displayStop.mood.toUpperCase()}`;
+
+    const nextName = next.name === curr.name ? 'Raining Paris' : next.name;
+    themeCaption.innerHTML = `<strong>${displayStop.name}</strong> · blending toward ${nextName}`;
+
+    const activeChipId = displayStop.id === 'sill2' ? 'sill' : displayStop.id;
+    for (const item of chipButtons) {
+      item.el.classList.toggle('active', item.id === activeChipId);
+    }
+  }
+
+  // Canvas resize
+  let cw = 0, ch = 0, dpr = 1;
+  function resizeCanvas() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cw = window.innerWidth;
+    ch = window.innerHeight;
+    canvas.width = Math.max(1, Math.floor(cw * dpr));
+    canvas.height = Math.max(1, Math.floor(ch * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderFrame(performance.now());
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  // Ambient FX renderers (all crossfade cleanly by weight 0..1)
+  function drawFx(sample, tSec, dt) {
+    ctx.clearRect(0, 0, cw, ch);
+    const w = sample.fxWeights;
+    const isStatic = state.perf === 'compact';
+
+    // 1. Stars (Far Side + Horizon + Midnight Mist + Cool Aurora)
+    const starAlpha = (w.stars || 0) * 0.95 + (w.horizon || 0) * 0.45 + (w.mist || 0) * 0.35 + (w.aurora || 0) * 0.5;
+    if (starAlpha > 0.02) {
+      for (const s of stars) {
+        const twinkle = isStatic ? 0.7 : (0.45 + 0.55 * Math.sin(tSec * s.speed + s.phase));
+        ctx.fillStyle = `rgba(238, 243, 255, ${(starAlpha * twinkle * 0.78).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x * cw, s.y * ch, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Sleep Mirage Soft Mist
+    if ((w.mist || 0) > 0.02) {
+      const a = w.mist;
+      const shift = Math.sin(tSec * 0.16) * cw * 0.06;
+      const g = ctx.createRadialGradient(cw * 0.5 + shift, ch * 0.65, 20, cw * 0.5 + shift, ch * 0.65, cw * 0.58);
+      g.addColorStop(0, `rgba(158, 158, 168, ${(0.14 * a).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(158, 158, 168, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // 3. Paul's Blue Horizon Bands
+    if ((w.horizon || 0) > 0.02) {
+      const a = w.horizon;
+      const g = ctx.createLinearGradient(0, ch * 0.55, 0, ch);
+      g.addColorStop(0, 'rgba(11, 114, 168, 0)');
+      g.addColorStop(0.6, `rgba(11, 114, 168, ${(0.22 * a).toFixed(3)})`);
+      g.addColorStop(1, `rgba(127, 192, 255, ${(0.16 * a).toFixed(3)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, ch * 0.5, cw, ch * 0.5);
+    }
+
+    // 4. Cherry Bough Dawn Glow & Drifting Petals
+    if ((w.petals || 0) > 0.02) {
+      const a = w.petals;
+      const g = ctx.createRadialGradient(cw * 0.72, ch * 0.76, 10, cw * 0.72, ch * 0.76, cw * 0.55);
+      g.addColorStop(0, `rgba(214, 96, 130, ${(0.26 * a).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(176, 61, 89, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cw, ch);
+
+      for (const p of petals) {
+        if (!isStatic) {
+          p.x = (p.x + p.vx * dt) % 1.08;
+          p.y = (p.y + p.vy * dt) % 1.08;
+          p.rot += p.vrot * dt;
+        }
+        ctx.save();
+        ctx.translate((p.x - 0.04) * cw, (p.y - 0.04) * ch);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = `rgba(255, 196, 214, ${(0.55 * a).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 5. Window Sill Diagonal Sunbeams, Dust Motes & Gliding Birds
+    if ((w.sunbeams || 0) > 0.02) {
+      const a = w.sunbeams;
+      const drift = isStatic ? 0 : Math.sin(tSec * 0.25) * 26;
+      ctx.save();
+      ctx.globalAlpha = a;
+      const beams = [
+        { x: cw * 0.14 + drift, width: cw * 0.14, alpha: 0.28 },
+        { x: cw * 0.42 + drift * 0.7, width: cw * 0.18, alpha: 0.34 },
+        { x: cw * 0.73 + drift * 0.5, width: cw * 0.12, alpha: 0.24 }
+      ];
+      for (const b of beams) {
+        const bg = ctx.createLinearGradient(b.x, 0, b.x + cw * 0.22, ch);
+        bg.addColorStop(0, `rgba(255, 255, 255, ${b.alpha})`);
+        bg.addColorStop(0.7, `rgba(255, 255, 255, ${(b.alpha * 0.35).toFixed(3)})`);
+        bg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.moveTo(b.x, 0);
+        ctx.lineTo(b.x + b.width, 0);
+        ctx.lineTo(b.x + b.width + cw * 0.22, ch);
+        ctx.lineTo(b.x + cw * 0.22, ch);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Sunlit dust motes
+      for (const d of dust) {
+        if (!isStatic) {
+          d.x = (d.x + d.vx * dt + 1) % 1;
+          d.y = (d.y + d.vy * dt + 1) % 1;
+        }
+        const pulse = isStatic ? 0.6 : (0.35 + 0.65 * Math.sin(tSec * 0.9 + d.phase));
+        ctx.fillStyle = `rgba(29, 90, 148, ${(0.18 * pulse).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(d.x * cw, d.y * ch, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Distant Window Sill bird silhouettes
+      ctx.strokeStyle = 'rgba(16, 32, 51, 0.26)';
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = 'round';
+      for (const bird of birds) {
+        if (!isStatic) bird.x = (bird.x + bird.speed * dt) % 1.15;
+        const bx = (bird.x - 0.07) * cw;
+        const by = bird.y * ch + Math.sin(tSec * 1.4 + bird.flap) * 4;
+        const wing = Math.sin(tSec * 3.8 + bird.flap) * 3.2;
+        const s = 9 * bird.scale;
+        ctx.beginPath();
+        ctx.moveTo(bx - s, by + wing);
+        ctx.quadraticCurveTo(bx - s * 0.45, by - s * 0.45, bx, by);
+        ctx.quadraticCurveTo(bx + s * 0.45, by - s * 0.45, bx + s, by + wing);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Raining Paris Diagonal Glass Rain
+    if ((w.rain || 0) > 0.02) {
+      const a = w.rain;
+      ctx.strokeStyle = `rgba(176, 212, 248, ${(0.32 * a).toFixed(3)})`;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      for (const r of rainDrops) {
+        if (!isStatic) {
+          r.y = (r.y + r.speed * dt) % 1.12;
+          r.x = (r.x - r.speed * 0.14 * dt + 1.12) % 1.12;
+        }
+        const rx = (r.x - 0.06) * cw;
+        const ry = (r.y - 0.06) * ch;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - r.len * 0.18, ry + r.len);
+      }
+      ctx.stroke();
+    }
+
+    // 7. Golden Shadows Warm Amber Sun Shafts
+    if ((w.golden || 0) > 0.02) {
+      const a = w.golden;
+      const g = ctx.createRadialGradient(cw * 0.22, ch * 0.78, 12, cw * 0.22, ch * 0.78, cw * 0.65);
+      g.addColorStop(0, `rgba(232, 161, 23, ${(0.34 * a).toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(232, 161, 23, ${(0.11 * a).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(232, 161, 23, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // 8. Warm Hue Crimson-Violet Dusk Glow
+    if ((w.embers || 0) > 0.02) {
+      const a = w.embers;
+      const g = ctx.createRadialGradient(cw * 0.5, ch * 0.85, 20, cw * 0.5, ch * 0.85, cw * 0.62);
+      g.addColorStop(0, `rgba(201, 69, 59, ${(0.30 * a).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(201, 69, 59, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // 9. Japanese Lantern Floating Warm Lanterns
+    if ((w.lanterns || 0) > 0.02) {
+      const a = w.lanterns;
+      for (const l of lanterns) {
+        if (!isStatic) {
+          l.y -= l.vy * dt;
+          if (l.y < -0.08) {
+            l.y = 1.08;
+            l.x = 0.08 + Math.random() * 0.84;
+          }
+        }
+        const lx = l.x * cw + Math.sin(tSec * 0.9 + l.sway) * 14;
+        const ly = l.y * ch;
+        const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, l.size * 2.8);
+        lg.addColorStop(0, `rgba(255, 198, 120, ${(0.68 * a).toFixed(3)})`);
+        lg.addColorStop(0.45, `rgba(217, 114, 48, ${(0.24 * a).toFixed(3)})`);
+        lg.addColorStop(1, 'rgba(168, 66, 23, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.arc(lx, ly, l.size * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 10. Cool Ambient Liquid Aurora Waves
+    if ((w.aurora || 0) > 0.02) {
+      const a = w.aurora;
+      for (let layer = 0; layer < 3; layer++) {
+        ctx.beginPath();
+        const baseY = ch * (0.64 + layer * 0.09);
+        const amp = 18 + layer * 9;
+        ctx.moveTo(0, ch);
+        for (let x = 0; x <= cw; x += 28) {
+          const y = baseY + Math.sin(x * 0.0042 + tSec * (0.45 + layer * 0.18) + layer * 1.6) * amp;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(cw, ch);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(90, 95, 214, ${((0.12 - layer * 0.025) * a).toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+  }
+
+  function renderFrame(ts) {
+    if (!state.lastFrameTs) state.lastFrameTs = ts;
+    const rawDt = Math.min(0.1, (ts - state.lastFrameTs) / 1000);
+    state.lastFrameTs = ts;
+
+    if (state.liveMode) {
+      const d = new Date();
+      state.minutes = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+    } else if (state.playing) {
+      state.minutes = (state.minutes + state.speedMinPerSec * rawDt) % 1440;
+    }
+
+    const sample = sampleTimeline(state.minutes);
+    syncThemeUI(sample);
+    drawFx(sample, ts / 1000, rawDt);
+  }
+
+  function tick(ts) {
+    const minInterval = state.perf === 'vm' ? 33 : (state.perf === 'compact' ? 250 : 0);
+    if (ts - state.lastRenderTs >= minInterval) {
+      state.lastRenderTs = ts;
+      renderFrame(ts);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Interactive controls
+  function updatePlayButton() {
+    btnPlay.classList.toggle('active', state.playing && !state.liveMode);
+    playLabel.textContent = state.playing ? 'Pause' : 'Play';
+    playIcon.innerHTML = state.playing
+      ? '<rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/>'
+      : '<polygon points="7 5 19 12 7 19 7 5"/>';
+  }
+
+  function updateSpeedButtons() {
+    btnLive.classList.toggle('active', state.liveMode);
+    btnSpeedSlow.classList.toggle('active', !state.liveMode && state.speedMinPerSec === 15);
+    btnSpeedFast.classList.toggle('active', !state.liveMode && state.speedMinPerSec === 60);
+    updatePlayButton();
+  }
+
+  function setPerf(mode) {
+    state.perf = mode;
+    btnPerfFull.classList.toggle('active', mode === 'full');
+    btnPerfVm.classList.toggle('active', mode === 'vm');
+    btnPerfCompact.classList.toggle('active', mode === 'compact');
+    renderFrame(performance.now());
+  }
+
+  btnPlay.addEventListener('click', () => {
+    state.liveMode = false;
+    state.playing = !state.playing;
+    updateSpeedButtons();
+  });
+
+  btnLive.addEventListener('click', () => {
+    state.liveMode = true;
+    state.playing = true;
+    updateSpeedButtons();
+  });
+
+  btnSpeedSlow.addEventListener('click', () => {
+    state.liveMode = false;
+    state.playing = true;
+    state.speedMinPerSec = 15;
+    updateSpeedButtons();
+  });
+
+  btnSpeedFast.addEventListener('click', () => {
+    state.liveMode = false;
+    state.playing = true;
+    state.speedMinPerSec = 60;
+    updateSpeedButtons();
+  });
+
+  timeSlider.addEventListener('input', () => {
+    state.liveMode = false;
+    state.playing = false;
+    state.minutes = parseFloat(timeSlider.value) || 0;
+    updateSpeedButtons();
+    renderFrame(performance.now());
+  });
+
+  btnPerfFull.addEventListener('click', () => setPerf('full'));
+  btnPerfVm.addEventListener('click', () => setPerf('vm'));
+  btnPerfCompact.addEventListener('click', () => setPerf('compact'));
+
+  function toggleHud() {
+    state.hudHidden = !state.hudHidden;
+    document.body.classList.toggle('hud-hidden', state.hudHidden);
+    hideHudText.textContent = state.hudHidden ? 'Show HUD' : 'Hide HUD';
+  }
+  btnHideHud.addEventListener('click', toggleHud);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'h' || e.key === 'H') toggleHud();
+    if (e.key === ' ' && document.activeElement !== timeSlider) {
+      e.preventDefault();
+      state.liveMode = false;
+      state.playing = !state.playing;
+      updateSpeedButtons();
+    }
+  });
+
+  // Start
+  resizeCanvas();
+  updateSpeedButtons();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

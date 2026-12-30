@@ -88,6 +88,110 @@ impl Default for CommandsConfig {
                     redact_output: false,
                     show_in_guide: true,
                 },
+                CommandEntry {
+                    id: "game-on".to_string(),
+                    trigger: "jn /game on".to_string(),
+                    category: "Game Mode".to_string(),
+                    description:
+                        "Enter Juno Game Mode (pause desktop FX, auto-hide dock, DND, profile tuning)"
+                            .to_string(),
+                    handler: "builtin:game_mode".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "game-off".to_string(),
+                    trigger: "jn /game off".to_string(),
+                    category: "Game Mode".to_string(),
+                    description:
+                        "Exit Juno Game Mode and restore desktop, dock, and power profile"
+                            .to_string(),
+                    handler: "builtin:game_mode".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "game-status".to_string(),
+                    trigger: "jn /game status".to_string(),
+                    category: "Game Mode".to_string(),
+                    description:
+                        "Show active Juno Game Mode status, profile guards, and runtime state"
+                            .to_string(),
+                    handler: "builtin:game_mode".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "game-run".to_string(),
+                    trigger: "jn /game run".to_string(),
+                    category: "Game Mode".to_string(),
+                    description:
+                        "Launch a game wrapped in crash-safe Juno Game Mode (--hud, --keep-bridge)"
+                            .to_string(),
+                    handler: "builtin:game_mode".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "update-check".to_string(),
+                    trigger: "jn /update check".to_string(),
+                    category: "System Updates".to_string(),
+                    description:
+                        "Check origin for newer Juno OS cloud releases (read-only git ls-remote)"
+                            .to_string(),
+                    handler: "builtin:juno_update".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "update-apply".to_string(),
+                    trigger: "jn /update apply".to_string(),
+                    category: "System Updates".to_string(),
+                    description:
+                        "Create Timeshift snapshot, fast-forward repo, and redeploy changed layers"
+                            .to_string(),
+                    handler: "builtin:juno_update".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "update-status".to_string(),
+                    trigger: "jn /update status".to_string(),
+                    category: "System Updates".to_string(),
+                    description:
+                        "Show current Juno OS version, commit, channel, and rollback snapshot"
+                            .to_string(),
+                    handler: "builtin:juno_update".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
+                CommandEntry {
+                    id: "update-rollback".to_string(),
+                    trigger: "jn /update rollback".to_string(),
+                    category: "System Updates".to_string(),
+                    description:
+                        "Preview or restore the pre-update Timeshift rsync snapshot (--confirm)"
+                            .to_string(),
+                    handler: "builtin:juno_update".to_string(),
+                    exec: String::new(),
+                    args: vec![],
+                    redact_output: false,
+                    show_in_guide: true,
+                },
             ],
         }
     }

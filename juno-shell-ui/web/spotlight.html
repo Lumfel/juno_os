@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno Spotlight Search</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    html, body {
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
+    }
+
+    body {
+      padding: 18px 22px 26px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+    }
+
+    .spotlight-box {
+      position: relative;
+      width: 100%;
+      border-radius: 22px;
+      overflow: hidden;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--panel-hairline);
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transform: translateY(14px);
+      transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .spotlight-box.is-open {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .spotlight-input-wrap {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 0.8px solid var(--border);
+    }
+
+    .spotlight-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 14.5px;
+    }
+
+    .spotlight-results {
+      position: relative;
+      z-index: 2;
+      max-height: 318px;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .spot-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12.5px;
+      text-align: left;
+    }
+    .spot-item:hover,
+    .spot-item.active {
+      background: var(--accent-soft);
+      border-color: var(--border);
+    }
+
+    .spot-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .spot-left svg.juno-ico { width: 16px; height: 16px; color: var(--accent-text); flex-shrink: 0; }
+    .spot-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .spot-hint { font-size: 10.5px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+    .spot-empty {
+      padding: 22px 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body class="theme-sill">
+  <div class="spotlight-box" role="dialog" aria-label="Spotlight Search">
+    <canvas class="refract-bg refract-hidden" id="spotOpticsCanvas" aria-hidden="true"></canvas>
+    <div class="spotlight-input-wrap">
+      <i data-icon="search" data-size="17" style="color:var(--muted);"></i>
+      <input type="text" class="spotlight-input" id="spotInput" placeholder="Search Juno apps, files, jn CLI commands, themes..." autocomplete="off" />
+      <button type="button" class="icon-btn" id="btnClose" aria-label="Close"><i data-icon="x" data-size="15"></i></button>
+    </div>
+    <div class="spotlight-results" id="spotResults"></div>
+  </div>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/optics.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    const STATIC_CATALOG = [
+      { label: 'Juno Chat', hint: 'Juno Basic · Assistant', icon: 'message-circle', run: () => window.junoPostShell({ action: 'launch', app: 'chat' }) },
+      { label: 'Files', hint: 'Juno Basic · Explorer', icon: 'folder', run: () => window.junoPostShell({ action: 'launch', app: 'files' }) },
+      { label: 'Terminal', hint: 'Juno Basic · bash & jn CLI', icon: 'terminal', run: () => window.junoPostShell({ action: 'launch', app: 'terminal' }) },
+      { label: 'Task Manager', hint: 'Juno Basic · Live /proc', icon: 'activity', run: () => window.junoPostShell({ action: 'launch', app: 'monitor' }) },
+      { label: 'Zen Browser', hint: 'Juno Basic · Default Browser', icon: 'globe', run: () => window.junoPostShell({ action: 'launch', app: 'browser' }) },
+      { label: 'Notes & Tasks', hint: 'Juno Basic · Workspace', icon: 'layers', run: () => window.junoPostShell({ action: 'launch', app: 'workspace' }) },
+      { label: 'Juno Word', hint: 'Juno Studio · Documents', icon: 'file-text', run: () => window.junoPostShell({ action: 'launch', app: 'word' }) },
+      { label: 'Juno Slides', hint: 'Juno Studio · Decks', icon: 'presentation', run: () => window.junoPostShell({ action: 'launch', app: 'slides' }) },
+      { label: 'Juno Gallery', hint: 'Juno Studio · 3D Museum', icon: 'images', run: () => window.junoPostShell({ action: 'launch', app: 'gallery' }) },
+      { label: 'Juno Storyboard', hint: 'Juno Studio · Progression', icon: 'book-open', run: () => window.junoPostShell({ action: 'launch', app: 'storyboard' }) },
+      { label: 'Juno Piano Studio', hint: 'Juno Studio · Orchestra', icon: 'music', run: () => window.junoPostShell({ action: 'launch', app: 'piano' }) },
+      { label: 'Devifer', hint: 'Juno Studio · Code Workbench', icon: 'code', run: () => window.junoPostShell({ action: 'launch', app: 'devifer' }) },
+      { label: 'Screenshot', hint: 'System · grim', icon: 'crop', run: () => { window.junoPostShell({ action: 'hideSearch' }); window.junoPostShell({ action: 'systemAction', kind: 'screenshot' }); } },
+      { label: 'Lock Screen', hint: 'System · PAM Lock', icon: 'lock', run: () => window.junoPostShell({ action: 'launch', app: 'lock' }) },
+      ...window.JUNO_THEME_ORDER.map((k) => {
+        const t = window.JUNO_THEMES[k];
+        return {
+          label: t.name,
+          hint: 'Theme',
+          icon: 'palette',
+          run: () => {
+            window.junoPostShell({ action: 'updateSettings', patch: { theme: k } });
+            window.junoPostShell({ action: 'hideSearch' });
+          }
+        };
+      })
+    ];
+
+    let dynamicJnItems = [];
+    let dynamicFileItems = [];
+
+    const input = document.getElementById('spotInput');
+    const list = document.getElementById('spotResults');
+    const boxEl = document.querySelector('.spotlight-box');
+    const spotOpticsCanvas = document.getElementById('spotOpticsCanvas');
+    let visibleHits = [];
+    let selectedIdx = 0;
+    let spotState = {
+      theme: 'sill',
+      wallpaperMode: 'theme',
+      isCompact: false,
+      refractionEnabled: true,
+      refractionStrength: 78,
+      prismFringe: 68,
+      causticRim: 80
+    };
+    let spotOpticsPayload = null;
+
+    function renderSpotOptics() {
+      if (!window.junoRenderOpticalPanel || !spotOpticsPayload) return;
+      window.junoRenderOpticalPanel({
+        panelEl: boxEl,
+        canvasEl: spotOpticsCanvas,
+        payload: spotOpticsPayload,
+        region: window.junoRegionForSpotlight(),
+        radiusCss: 22,
+        bevelCss: 7,
+        options: {
+          enabled: spotState.refractionEnabled,
+          strength: spotState.refractionStrength,
+          prism: spotState.prismFringe,
+          caustic: spotState.causticRim,
+          isCompact: spotState.isCompact,
+          isLightTheme: document.body.classList.contains('theme-sill')
+        }
+      });
+    }
+
+    function allItems() {
+      return [...STATIC_CATALOG, ...dynamicJnItems, ...dynamicFileItems];
+    }
+
+    function render(q) {
+      const needle = (q || '').trim().toLowerCase();
+      visibleHits = allItems()
+        .filter((x) => !needle || x.label.toLowerCase().includes(needle) || x.hint.toLowerCase().includes(needle))
+        .slice(0, 9);
+      if (selectedIdx >= visibleHits.length) selectedIdx = 0;
+      list.innerHTML = '';
+      if (!visibleHits.length) {
+        const empty = document.createElement('div');
+        empty.className = 'spot-empty';
+        empty.textContent = 'No matching apps, commands, or files';
+        list.appendChild(empty);
+        return;
+      }
+      visibleHits.forEach((item, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `spot-item${idx === selectedIdx ? ' active' : ''}`;
+        b.innerHTML = `<span class="spot-left">${window.junoSvgIcon(item.icon, 16)}<span class="spot-label"></span></span><span class="spot-hint"></span>`;
+        b.querySelector('.spot-label').textContent = item.label;
+        b.querySelector('.spot-hint').textContent = item.hint;
+        b.addEventListener('click', () => item.run());
+        list.appendChild(b);
+      });
+      const activeBtn = list.querySelector('.spot-item.active');
+      if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        activeBtn.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    window.__junoSyncState = function (payload) {
+      const st = (payload && payload.state) || {};
+      spotState = Object.assign({}, spotState, st);
+      if (spotState.wallpaperMode === 'cycle_24h') {
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+      } else if (spotState.theme) {
+        window.junoApplyTheme(spotState.theme);
+      }
+      if (payload && payload.optics) {
+        spotOpticsPayload = payload.optics;
+      }
+      if (payload && Array.isArray(payload.jnCommands)) {
+        dynamicJnItems = payload.jnCommands.map((c) => ({
+          label: c.trigger,
+          hint: `jn CLI · ${c.description || c.category || 'command'}`,
+          icon: 'terminal',
+          run: () => window.junoPostShell({ action: 'runTerminalCommand', command: c.trigger })
+        }));
+      }
+      if (payload && Array.isArray(payload.quickFiles)) {
+        dynamicFileItems = payload.quickFiles.map((f) => ({
+          label: f.name,
+          hint: `File · ${f.displayPath}`,
+          icon: f.isDir ? 'folder' : 'file-text',
+          run: () => window.junoPostShell({ action: 'openPath', path: f.path })
+        }));
+      }
+      render(input.value);
+      renderSpotOptics();
+    };
+
+    window.__junoSyncOptics = function (opt) {
+      if (!opt) return;
+      spotOpticsPayload = opt;
+      if (opt.source === 'cycle_24h' || spotState.wallpaperMode === 'cycle_24h') {
+        window.junoApplyDynamicPalette(window.junoSample24hCycle());
+      } else if (opt.source === 'photo' || opt.source === 'slideshow' || opt.source === 'solid') {
+        window.junoApplyTheme(opt.isLight ? 'sill' : (window.JUNO_THEMES[spotState.theme] && !window.JUNO_THEMES[spotState.theme].light ? spotState.theme : 'cool'));
+      }
+      renderSpotOptics();
+    };
+
+    window.__junoSearchFocus = function () {
+      input.value = '';
+      selectedIdx = 0;
+      render('');
+      renderSpotOptics();
+      boxEl.classList.remove('is-open');
+      void boxEl.offsetWidth;
+      requestAnimationFrame(() => requestAnimationFrame(() => boxEl.classList.add('is-open')));
+      setTimeout(() => input.focus(), 40);
+    };
+
+    window.__junoSearchAnimateOut = function () {
+      boxEl.classList.remove('is-open');
+    };
+
+    input.addEventListener('input', (e) => {
+      selectedIdx = 0;
+      render(e.target.value);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' && visibleHits.length) {
+        e.preventDefault();
+        selectedIdx = (selectedIdx + 1) % visibleHits.length;
+        render(input.value);
+      } else if (e.key === 'ArrowUp' && visibleHits.length) {
+        e.preventDefault();
+        selectedIdx = (selectedIdx - 1 + visibleHits.length) % visibleHits.length;
+        render(input.value);
+      } else if (e.key === 'Enter' && visibleHits.length > 0) {
+        e.preventDefault();
+        visibleHits[selectedIdx].run();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        window.junoPostShell({ action: 'hideSearch' });
+      }
+    });
+    document.getElementById('btnClose').addEventListener('click', () => {
+      window.junoPostShell({ action: 'hideSearch' });
+    });
+
+    window.junoApplyTheme('sill');
+    render('');
+    window.junoPostShell({ action: 'ready' });
+  </script>
+</body>
+</html>

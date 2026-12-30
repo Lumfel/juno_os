@@ -251,9 +251,13 @@ if [[ "$DRY_RUN" -eq 1 || "$PRINT_ONLY" -eq 1 ]]; then
 fi
 
 mkdir -p "$(dirname "$OUTPUT_TOML")" "$(dirname "$OUTPUT_ENV")"
-printf '%s\n' "$TOML_CONTENT" > "$OUTPUT_TOML"
-printf '%s\n' "$ENV_CONTENT" > "$OUTPUT_ENV"
-chmod 0644 "$OUTPUT_TOML" "$OUTPUT_ENV"
+TMP_TOML="$(mktemp "${OUTPUT_TOML}.tmp.XXXXXX")"
+TMP_ENV="$(mktemp "${OUTPUT_ENV}.tmp.XXXXXX")"
+printf '%s\n' "$TOML_CONTENT" > "$TMP_TOML"
+printf '%s\n' "$ENV_CONTENT" > "$TMP_ENV"
+chmod 0644 "$TMP_TOML" "$TMP_ENV"
+mv -f "$TMP_TOML" "$OUTPUT_TOML"
+mv -f "$TMP_ENV" "$OUTPUT_ENV"
 
 log_info "Detected profile '${PROFILE}' (${REASON})."
 log_info "Wrote ${OUTPUT_TOML} and ${OUTPUT_ENV}."

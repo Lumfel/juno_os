@@ -211,15 +211,26 @@ if [[ "$#" -eq 0 || "${1:-}" == "--daemon" ]]; then
     fi
 fi
 
-if [[ -f /etc/juno/hardware-profile.env ]]; then
+export GTK_A11Y="${GTK_A11Y:-none}"
+RUNTIME_BASE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [[ -f "${RUNTIME_BASE}/juno/hardware-profile.env" ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "${RUNTIME_BASE}/juno/hardware-profile.env"
+    set +a
+elif [[ -f /etc/juno/hardware-profile.env ]]; then
     set -a
     # shellcheck disable=SC1091
     source /etc/juno/hardware-profile.env
     set +a
 fi
+[[ "${GSK_RENDERER:-}" == "gl" ]] && unset GSK_RENDERER
 
 if [[ "${JUNO_HARDWARE_PROFILE:-}" == "virtualbox" ]]; then
+    export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
     export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+else
+    export GSK_RENDERER="${GSK_RENDERER:-ngl}"
 fi
 
 if [[ -f /usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so ]]; then

@@ -300,12 +300,16 @@ install_appimage_zen() {
 install_launcher_shim() {
     local shim_path="/usr/local/bin/juno-browser"
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        log_dry "Install ${shim_path} (exports MOZ_ENABLE_WAYLAND=1, MOZ_DBUS_REMOTE=1; prefers Flatpak -> tarball -> AppImage)"
+        log_dry "Install ${shim_path} (exports MOZ_ENABLE_WAYLAND=1, MOZ_DBUS_REMOTE=1; skipped if already installed)"
         return 0
     fi
     if [[ "$(id -u)" -ne 0 ]]; then
         shim_path="${TARGET_HOME}/.local/bin/juno-browser"
         mkdir -p "$(dirname "$shim_path")"
+    fi
+    if [[ -e "$shim_path" ]]; then
+        log_info "Preserving existing launcher shim: ${shim_path}"
+        return 0
     fi
 
     cat > "$shim_path" <<'EOF'
@@ -316,6 +320,11 @@ export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_DBUS_REMOTE=1
+
+# Sync active Juno OS theme & light/dark Gecko prefs before launching Zen Browser
+if command -v juno-zen-theme-sync >/dev/null 2>&1; then
+    juno-zen-theme-sync --quiet >/dev/null 2>&1 || true
+fi
 
 if command -v flatpak >/dev/null 2>&1 && flatpak info app.zen_browser.zen >/dev/null 2>&1; then
     exec flatpak run --socket=wayland --env=MOZ_ENABLE_WAYLAND=1 --env=MOZ_DBUS_REMOTE=1 app.zen_browser.zen "$@"

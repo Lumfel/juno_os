@@ -1,0 +1,11 @@
+[Unit]
+Description=Juno OS Daily Cloud Update Check (lightweight read-only git ls-remote)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/juno-update check
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=true

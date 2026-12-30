@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno Task Manager</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    :root {
+      --mon-bg: #edf3fa;
+      --mon-sidebar: rgba(239, 245, 253, 0.96);
+      --mon-main: linear-gradient(165deg, rgba(251, 253, 255, 0.98) 0%, rgba(238, 245, 253, 0.98) 100%);
+      --mon-card: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 248, 254, 0.78) 100%);
+      --heat-low: rgba(29, 90, 148, 0.09);
+      --heat-mid: rgba(217, 130, 24, 0.16);
+      --heat-high: rgba(201, 69, 59, 0.24);
+      --ok-bg: rgba(29, 122, 82, 0.14);
+      --ok-fg: #1d7a52;
+      --warn-bg: rgba(184, 122, 18, 0.16);
+      --warn-fg: #a16608;
+      --err-bg: rgba(196, 62, 54, 0.16);
+      --err-fg: #b8322a;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--mon-bg) !important;
+      color: var(--text);
+    }
+
+    body {
+      display: grid;
+      grid-template-columns: 186px 1fr;
+      background: var(--mon-main) !important;
+    }
+
+    /* Windows 11-Inspired Left Sidebar Rail */
+    .sidebar {
+      background: var(--mon-sidebar);
+      border-right: 0.8px solid var(--border);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-btn {
+      position: relative;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .nav-btn:hover {
+      background: var(--pane-hover);
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--border);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .nav-btn.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 3px;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+
+    .sidebar-foot {
+      margin-top: auto;
+      padding: 10px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .sidebar-foot strong {
+      font-size: 11px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Main Workspace Pane */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .view-pane {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+      padding: 14px 16px;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .view-pane.active { display: flex; }
+
+    .view-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .view-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .search-box {
+      flex: 1;
+      max-width: 320px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+    }
+
+    .search-box input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .search-box input::placeholder { color: var(--muted); }
+
+    .toolbar-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-chip {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      white-space: nowrap;
+    }
+
+    .action-btn {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+    }
+    .action-btn:hover:not(:disabled) {
+      background: var(--pane-hover);
+      border-color: var(--border-strong);
+    }
+    .action-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .action-btn.danger {
+      border-color: var(--err-fg);
+      color: var(--err-fg);
+    }
+    .action-btn.danger:hover:not(:disabled) {
+      background: var(--err-bg);
+    }
+
+    /* Inline Safe End-Task Confirmation Bar */
+    .confirm-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 0.8px solid var(--err-fg);
+      background: var(--err-bg);
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+    .confirm-bar.open { display: flex; }
+
+    .toast-note {
+      display: none;
+      padding: 6px 11px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      font-size: 11px;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    .toast-note.open { display: block; }
+
+    /* Process / Startup / Services Table */
+    .table-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      border-radius: 12px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+    }
+
+    .table-wrap::-webkit-scrollbar { width: 6px; }
+    .table-wrap::-webkit-scrollbar-thumb {
+      background: var(--border-strong);
+      border-radius: 999px;
+    }
+
+    table.juno-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      table-layout: fixed;
+    }
+
+    table.juno-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      text-align: left;
+      padding: 8px 11px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: var(--mon-sidebar);
+      border-bottom: 0.8px solid var(--border);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    table.juno-table thead th.num { text-align: right; }
+    table.juno-table thead th:hover { color: var(--text); }
+    table.juno-table thead th.sorted { color: var(--accent-text); }
+    .sort-arrow {
+      display: inline-block;
+      margin-left: 4px;
+      font-size: 9px;
+      opacity: 0.9;
+    }
+
+    table.juno-table tbody tr {
+      border-bottom: 0.6px solid var(--border);
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    table.juno-table tbody tr:last-child { border-bottom: none; }
+    table.juno-table tbody tr:hover { background: var(--pane-hover); }
+    table.juno-table tbody tr.selected {
+      background: var(--accent-soft);
+    }
+
+    table.juno-table td {
+      padding: 7px 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    table.juno-table td.num {
+      text-align: right;
+      font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+      font-size: 11.5px;
+    }
+    table.juno-table td.mono {
+      font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Windows Task Manager Heat-Tinted Cells */
+    td.heat-low  { background: var(--heat-low); }
+    td.heat-mid  { background: var(--heat-mid); font-weight: 600; }
+    td.heat-high { background: var(--heat-high); font-weight: 600; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 500;
+      border: 0.8px solid var(--border);
+    }
+    .status-pill.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent; }
+    .status-pill.warn { background: var(--warn-bg); color: var(--warn-fg); border-color: transparent; }
+    .status-pill.err { background: var(--err-bg); color: var(--err-fg); border-color: transparent; }
+    .status-pill.neutral { background: var(--pane-hover); color: var(--muted); }
+
+    .lock-tag {
+      font-size: 9.5px;
+      padding: 1px 5px;
+      margin-left: 6px;
+      border-radius: 999px;
+      border: 0.8px solid var(--border);
+      color: var(--muted);
+    }
+
+    /* Performance Split View (Windows 11 Task Manager Style) */
+    .perf-split {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 206px 1fr;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .perf-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .perf-card {
+      padding: 10px 11px;
+      border-radius: 11px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: 10px;
+      align-items: center;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .perf-card:hover { border-color: var(--border-strong); }
+    .perf-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .spark-box {
+      width: 56px;
+      height: 36px;
+      border-radius: 6px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-sidebar);
+      overflow: hidden;
+    }
+
+    .perf-card-title { font-size: 12px; font-weight: 600; }
+    .perf-card-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .perf-detail {
+      border-radius: 12px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-card);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    .perf-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .perf-head h2 { font-size: 17px; font-weight: 600; }
+    .perf-head span { font-size: 11px; color: var(--muted); }
+
+    .graph-frame {
+      height: 185px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-sidebar);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .graph-label-tl, .graph-label-br {
+      position: absolute;
+      font-size: 10px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .graph-label-tl { top: 6px; left: 9px; }
+    .graph-label-br { bottom: 6px; right: 9px; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric-cell {
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--mon-sidebar);
+    }
+    .metric-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .metric-val {
+      margin-top: 4px;
+      font-size: 15px;
+      font-weight: 600;
+      font-family: "JetBrains Mono", "Inter", monospace;
+    }
+  </style>
+</head>
+<body class="theme-sill">
+  <aside class="sidebar" aria-label="Task Manager Navigation">
+    <button type="button" class="nav-btn active" data-tab="processes">
+      <i data-icon="layers" data-size="15"></i>
+      <span>Processes</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="performance">
+      <i data-icon="activity" data-size="15"></i>
+      <span>Performance</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="startup">
+      <i data-icon="zap" data-size="15"></i>
+      <span>Startup Apps</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="services">
+      <i data-icon="server" data-size="15"></i>
+      <span>Services</span>
+    </button>
+
+    <div class="sidebar-foot">
+      <strong id="footSummary">Sampling /proc...</strong>
+      <span id="footUptime">Uptime --:--:--</span>
+      <span id="footZram">zram checking...</span>
+    </div>
+  </aside>
+
+  <section class="workspace">
+    <!-- 1. PROCESSES VIEW -->
+    <div id="tab-processes" class="view-pane active">
+      <div class="view-toolbar">
+        <div class="search-box">
+          <i data-icon="search" data-size="13"></i>
+          <input id="procFilter" type="text" placeholder="Filter by name, PID, or user..." autocomplete="off" />
+        </div>
+        <div class="toolbar-actions">
+          <span id="procCountChip" class="stat-chip">0 processes</span>
+          <button type="button" id="btnEndTask" class="action-btn danger" disabled>
+            <i data-icon="x-circle" data-size="13"></i>
+            <span>End Task</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="confirmBar" class="confirm-bar">
+        <span id="confirmMsg">Terminate process?</span>
+        <div class="toolbar-actions">
+          <button type="button" id="btnConfirmCancel" class="action-btn">Cancel</button>
+          <button type="button" id="btnConfirmKill" class="action-btn danger">Send SIGTERM</button>
+        </div>
+      </div>
+      <div id="procToast" class="toast-note"></div>
+
+      <div class="table-wrap">
+        <table class="juno-table">
+          <thead>
+            <tr>
+              <th style="width: 34%;" data-sort="name">Name</th>
+              <th style="width: 10%;" class="num" data-sort="pid">PID</th>
+              <th style="width: 14%;" data-sort="status">Status</th>
+              <th style="width: 13%;" class="num" data-sort="cpu">CPU %</th>
+              <th style="width: 15%;" class="num" data-sort="memMb">Memory</th>
+              <th style="width: 14%;" data-sort="user">User</th>
+            </tr>
+          </thead>
+          <tbody id="procBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 2. PERFORMANCE VIEW -->
+    <div id="tab-performance" class="view-pane">
+      <div class="view-toolbar">
+        <span class="view-title">Performance</span>
+        <span id="perfSampleHint" class="stat-chip">1.5s live /proc telemetry</span>
+      </div>
+      <div class="perf-split">
+        <div class="perf-rail">
+          <button type="button" class="perf-card active" data-perf="cpu">
+            <div class="spark-box" id="sparkCpu"></div>
+            <div>
+              <div class="perf-card-title">CPU</div>
+              <div class="perf-card-sub" id="cardCpuSub">0%</div>
+            </div>
+          </button>
+          <button type="button" class="perf-card" data-perf="memory">
+            <div class="spark-box" id="sparkMem"></div>
+            <div>
+              <div class="perf-card-title">Memory</div>
+              <div class="perf-card-sub" id="cardMemSub">0 / 0 GB</div>
+            </div>
+          </button>
+          <button type="button" class="perf-card" data-perf="disk">
+            <div class="spark-box" id="sparkDisk"></div>
+            <div>
+              <div class="perf-card-title">Disk (/)</div>
+              <div class="perf-card-sub" id="cardDiskSub">0 MB/s</div>
+            </div>
+          </button>
+          <button type="button" class="perf-card" data-perf="network">
+            <div class="spark-box" id="sparkNet"></div>
+            <div>
+              <div class="perf-card-title">Network</div>
+              <div class="perf-card-sub" id="cardNetSub">0 KB/s</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="perf-detail">
+          <div class="perf-head">
+            <h2 id="perfDetailTitle">CPU</h2>
+            <span id="perfDetailSubtitle">Detecting processor...</span>
+          </div>
+          <div class="graph-frame">
+            <span class="graph-label-tl" id="graphTopLabel">100%</span>
+            <span class="graph-label-br">60 samples (90s)</span>
+            <svg id="perfMainSvg" width="100%" height="100%" viewBox="0 0 600 185" preserveAspectRatio="none"></svg>
+          </div>
+          <div id="perfMetricsGrid" class="metrics-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. STARTUP APPS VIEW -->
+    <div id="tab-startup" class="view-pane">
+      <div class="view-toolbar">
+        <span class="view-title">Startup Apps</span>
+        <div class="toolbar-actions">
+          <span id="startupCountChip" class="stat-chip">0 items</span>
+          <button type="button" id="btnRefreshStartup" class="action-btn">
+            <i data-icon="refresh" data-size="13"></i>
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="juno-table">
+          <thead>
+            <tr>
+              <th style="width: 24%;">Name</th>
+              <th style="width: 16%;">Source</th>
+              <th style="width: 44%;">Command</th>
+              <th style="width: 16%;">Status</th>
+            </tr>
+          </thead>
+          <tbody id="startupBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 4. SERVICES VIEW -->
+    <div id="tab-services" class="view-pane">
+      <div class="view-toolbar">
+        <span class="view-title">Juno &amp; System Services</span>
+        <div class="toolbar-actions">
+          <button type="button" id="btnRefreshServices" class="action-btn">
+            <i data-icon="refresh" data-size="13"></i>
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="juno-table">
+          <thead>
+            <tr>
+              <th style="width: 24%;">Service</th>
+              <th style="width: 12%;">Scope</th>
+              <th style="width: 48%;">Description</th>
+              <th style="width: 16%;">Status</th>
+            </tr>
+          </thead>
+          <tbody id="servicesBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    function postApp(payload) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.junoApp) {
+          window.webkit.messageHandlers.junoApp.postMessage(JSON.stringify(payload));
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    const MAX_HIST = 60;
+    const hist = {
+      cpu: new Array(MAX_HIST).fill(0),
+      memory: new Array(MAX_HIST).fill(0),
+      disk: new Array(MAX_HIST).fill(0),
+      network: new Array(MAX_HIST).fill(0)
+    };
+
+    let latestSample = null;
+    let activePerf = 'cpu';
+    let sortCol = 'cpu';
+    let sortAsc = false;
+    let selectedPid = null;
+    let pendingKillProc = null;
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function applyMonitorTheme(themeKey) {
+      const t = window.junoApplyTheme(themeKey || 'sill');
+      const r = document.documentElement.style;
+      if (t.light) {
+        r.setProperty('--mon-bg', '#edf3fa');
+        r.setProperty('--mon-sidebar', 'rgba(239, 245, 253, 0.97)');
+        r.setProperty('--mon-main', 'linear-gradient(165deg, rgba(251, 253, 255, 0.99) 0%, rgba(238, 245, 253, 0.99) 100%)');
+        r.setProperty('--mon-card', 'linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 248, 254, 0.80) 100%)');
+        r.setProperty('--heat-low', 'rgba(29, 90, 148, 0.09)');
+        r.setProperty('--heat-mid', 'rgba(217, 130, 24, 0.17)');
+        r.setProperty('--heat-high', 'rgba(201, 69, 59, 0.24)');
+        r.setProperty('--ok-fg', '#1d7a52');
+        r.setProperty('--warn-fg', '#9a6006');
+        r.setProperty('--err-fg', '#b8322a');
+      } else {
+        r.setProperty('--mon-bg', t.a);
+        r.setProperty('--mon-sidebar', window.junoHexAlpha(t.a, 0.98));
+        r.setProperty('--mon-main', `linear-gradient(165deg, ${window.junoHexAlpha(t.b, 0.97)} 0%, ${window.junoHexAlpha(t.a, 0.99)} 100%)`);
+        r.setProperty('--mon-card', 'linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.03) 100%)');
+        r.setProperty('--heat-low', window.junoHexAlpha(t.accent, 0.16));
+        r.setProperty('--heat-mid', 'rgba(232, 161, 23, 0.24)');
+        r.setProperty('--heat-high', 'rgba(224, 91, 80, 0.30)');
+        r.setProperty('--ok-fg', '#6be0ad');
+        r.setProperty('--warn-fg', '#f7c55f');
+        r.setProperty('--err-fg', '#ff8278');
+      }
+      if (latestSample) renderPerformance();
+    }
+
+    /* Sidebar Navigation */
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.view-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${target}`));
+      });
+    });
+
+    /* Performance Rail Selection */
+    document.querySelectorAll('.perf-card[data-perf]').forEach((card) => {
+      card.addEventListener('click', () => {
+        activePerf = card.dataset.perf;
+        document.querySelectorAll('.perf-card[data-perf]').forEach((c) => c.classList.toggle('active', c === card));
+        renderPerformance();
+      });
+    });
+
+    /* Sortable Process Table Headers with ▲/▼ indicators */
+    const procSortHeaders = Array.from(document.querySelectorAll('#tab-processes th[data-sort]'));
+    procSortHeaders.forEach((th) => {
+      th.dataset.baseLabel = th.textContent.trim();
+    });
+
+    function updateSortHeaders() {
+      procSortHeaders.forEach((th) => {
+        const isActive = th.dataset.sort === sortCol;
+        th.classList.toggle('sorted', isActive);
+        th.innerHTML = isActive
+          ? `${esc(th.dataset.baseLabel)}<span class="sort-arrow">${sortAsc ? '▲' : '▼'}</span>`
+          : esc(th.dataset.baseLabel);
+      });
+    }
+
+    procSortHeaders.forEach((th) => {
+      th.addEventListener('click', () => {
+        const col = th.dataset.sort;
+        if (sortCol === col) sortAsc = !sortAsc;
+        else { sortCol = col; sortAsc = (col === 'name' || col === 'user' || col === 'status'); }
+        updateSortHeaders();
+        renderProcesses();
+      });
+    });
+    updateSortHeaders();
+
+    const procFilter = document.getElementById('procFilter');
+    const procBody = document.getElementById('procBody');
+    const btnEndTask = document.getElementById('btnEndTask');
+    const confirmBar = document.getElementById('confirmBar');
+    const confirmMsg = document.getElementById('confirmMsg');
+    const procToast = document.getElementById('procToast');
+
+    procFilter.addEventListener('input', () => renderProcesses());
+
+    function heatClass(val, mid, high) {
+      if (val >= high) return 'heat-high';
+      if (val >= mid) return 'heat-mid';
+      if (val >= mid * 0.35) return 'heat-low';
+      return '';
+    }
+
+    function updateEndTaskButton() {
+      if (!latestSample || selectedPid == null) {
+        btnEndTask.disabled = true;
+        return;
+      }
+      const proc = latestSample.processes.find((p) => p.pid === selectedPid);
+      btnEndTask.disabled = !proc || proc.protected;
+    }
+
+    function renderProcesses() {
+      if (!latestSample) return;
+      const q = procFilter.value.trim().toLowerCase();
+      let list = latestSample.processes.filter((p) => {
+        if (!q) return true;
+        return p.name.toLowerCase().includes(q)
+          || String(p.pid).includes(q)
+          || p.user.toLowerCase().includes(q);
+      });
+
+      list.sort((a, b) => {
+        const av = a[sortCol], bv = b[sortCol];
+        const cmp = typeof av === 'number' ? (av - bv) : String(av).localeCompare(String(bv));
+        return sortAsc ? cmp : -cmp;
+      });
+
+      document.getElementById('procCountChip').textContent = `${list.length} processes`;
+      const visible = list.slice(0, 160);
+      procBody.innerHTML = visible.map((p) => {
+        const sel = p.pid === selectedPid ? ' class="selected"' : '';
+        const cHeat = heatClass(p.cpu, 15, 45);
+        const mHeat = heatClass(p.memMb, 180, 512);
+        const lock = p.protected ? '<span class="lock-tag">system</span>' : '';
+        return `<tr data-pid="${p.pid}"${sel}>
+          <td>${esc(p.name)}${lock}</td>
+          <td class="num">${p.pid}</td>
+          <td>${esc(p.status)}</td>
+          <td class="num ${cHeat}">${p.cpu.toFixed(1)}%</td>
+          <td class="num ${mHeat}">${p.memMb.toFixed(1)} MB</td>
+          <td>${esc(p.user)}</td>
+        </tr>`;
+      }).join('');
+
+      procBody.querySelectorAll('tr[data-pid]').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          selectedPid = parseInt(tr.dataset.pid, 10);
+          confirmBar.classList.remove('open');
+          renderProcesses();
+          updateEndTaskButton();
+        });
+      });
+      updateEndTaskButton();
+    }
+
+    btnEndTask.addEventListener('click', () => {
+      if (!latestSample || selectedPid == null) return;
+      const proc = latestSample.processes.find((p) => p.pid === selectedPid);
+      if (!proc || proc.protected) return;
+      pendingKillProc = proc;
+      confirmMsg.textContent = `Send SIGTERM to "${proc.name}" (PID ${proc.pid})? Unsaved data in that app may be lost.`;
+      confirmBar.classList.add('open');
+    });
+
+    document.getElementById('btnConfirmCancel').addEventListener('click', () => {
+      pendingKillProc = null;
+      confirmBar.classList.remove('open');
+    });
+
+    document.getElementById('btnConfirmKill').addEventListener('click', () => {
+      if (!pendingKillProc) return;
+      postApp({ action: 'endTask', pid: pendingKillProc.pid });
+      pendingKillProc = null;
+      confirmBar.classList.remove('open');
+    });
+
+    function buildSparklineSvg(values, maxVal) {
+      const w = 56, h = 36;
+      const peak = Math.max(maxVal, 1);
+      const pts = values.map((v, i) => {
+        const x = (i / Math.max(1, values.length - 1)) * w;
+        const y = h - 2 - (Math.min(peak, Math.max(0, v)) / peak) * (h - 6);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+      const poly = pts.join(' ');
+      const area = `0,${h} ${poly} ${w},${h}`;
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        <polygon points="${area}" fill="var(--accent)" fill-opacity="0.22" />
+        <polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round" />
+      </svg>`;
+    }
+
+    function renderMainGraph(values, maxVal) {
+      const svg = document.getElementById('perfMainSvg');
+      const w = 600, h = 185;
+      const peak = Math.max(maxVal, 1);
+      let gridLines = '';
+      for (let i = 1; i <= 3; i++) {
+        const y = (h / 4) * i;
+        gridLines += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="var(--border)" stroke-width="0.8" />`;
+      }
+      for (let i = 1; i <= 5; i++) {
+        const x = (w / 6) * i;
+        gridLines += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" stroke="var(--border)" stroke-width="0.6" stroke-dasharray="3 4" />`;
+      }
+      const pts = values.map((v, i) => {
+        const x = (i / Math.max(1, values.length - 1)) * w;
+        const y = h - 4 - (Math.min(peak, Math.max(0, v)) / peak) * (h - 14);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      });
+      const poly = pts.join(' ');
+      const area = `0,${h} ${poly} ${w},${h}`;
+      svg.innerHTML = `${gridLines}
+        <polygon points="${area}" fill="var(--accent)" fill-opacity="0.20" />
+        <polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />`;
+    }
+
+    function renderPerformance() {
+      if (!latestSample) return;
+      const { cpu, memory, disk, network } = latestSample;
+
+      const diskMax = Math.max(5, ...hist.disk);
+      const netMax = Math.max(100, ...hist.network);
+
+      document.getElementById('sparkCpu').innerHTML = buildSparklineSvg(hist.cpu, 100);
+      document.getElementById('sparkMem').innerHTML = buildSparklineSvg(hist.memory, 100);
+      document.getElementById('sparkDisk').innerHTML = buildSparklineSvg(hist.disk, diskMax);
+      document.getElementById('sparkNet').innerHTML = buildSparklineSvg(hist.network, netMax);
+
+      document.getElementById('cardCpuSub').textContent = `${cpu.pct.toFixed(1)}% · ${cpu.cores} cores`;
+      document.getElementById('cardMemSub').textContent = `${(memory.usedMb / 1024).toFixed(1)} / ${(memory.totalMb / 1024).toFixed(1)} GB (${memory.pct.toFixed(0)}%)`;
+      document.getElementById('cardDiskSub').textContent = `${(disk.readMbS + disk.writeMbS).toFixed(1)} MB/s · ${disk.freeGb} GB free`;
+      document.getElementById('cardNetSub').textContent = `↓ ${network.rxKbS.toFixed(0)} · ↑ ${network.txKbS.toFixed(0)} KB/s`;
+
+      const titleEl = document.getElementById('perfDetailTitle');
+      const subEl = document.getElementById('perfDetailSubtitle');
+      const topLbl = document.getElementById('graphTopLabel');
+      const gridEl = document.getElementById('perfMetricsGrid');
+
+      let metrics = [];
+      if (activePerf === 'cpu') {
+        titleEl.textContent = 'CPU';
+        subEl.textContent = cpu.model;
+        topLbl.textContent = '100% utilization';
+        renderMainGraph(hist.cpu, 100);
+        metrics = [
+          ['Utilization', `${cpu.pct.toFixed(1)}%`],
+          ['Logical Cores', String(cpu.cores)],
+          ['Uptime', cpu.uptime],
+          ['Processes', String(cpu.processes)],
+          ['Threads', String(cpu.threads)],
+          ['Load Average', cpu.loadAvg]
+        ];
+      } else if (activePerf === 'memory') {
+        titleEl.textContent = 'Memory & zram';
+        subEl.textContent = `${(memory.totalMb / 1024).toFixed(2)} GB Physical RAM · zram ${memory.zramActive ? 'Active (zstd)' : 'Inactive'}`;
+        topLbl.textContent = `${(memory.totalMb / 1024).toFixed(1)} GB`;
+        renderMainGraph(hist.memory, 100);
+        metrics = [
+          ['In Use', `${memory.usedMb.toFixed(0)} MB (${memory.pct.toFixed(1)}%)`],
+          ['Available', `${memory.availableMb.toFixed(0)} MB`],
+          ['Cached / Buffers', `${memory.cachedMb.toFixed(0)} MB`],
+          ['zram Swap Used', `${memory.swapUsedMb.toFixed(0)} / ${memory.swapTotalMb.toFixed(0)} MB`],
+          ['zram Original', `${memory.zramOrigMb.toFixed(1)} MB`],
+          ['zram Compressed', `${memory.zramComprMb.toFixed(1)} MB`]
+        ];
+      } else if (activePerf === 'disk') {
+        titleEl.textContent = 'Disk (/)';
+        subEl.textContent = `Portable ext4 root mount · ${disk.usedGb} / ${disk.totalGb} GB used (${disk.pct}%)`;
+        topLbl.textContent = `${diskMax.toFixed(1)} MB/s`;
+        renderMainGraph(hist.disk, diskMax);
+        metrics = [
+          ['Read Rate', `${disk.readMbS.toFixed(2)} MB/s`],
+          ['Write Rate', `${disk.writeMbS.toFixed(2)} MB/s`],
+          ['Free Space', `${disk.freeGb.toFixed(1)} GB`],
+          ['Used Space', `${disk.usedGb.toFixed(1)} GB`],
+          ['Capacity', `${disk.totalGb.toFixed(1)} GB`],
+          ['Utilization', `${disk.pct.toFixed(1)}%`]
+        ];
+      } else {
+        titleEl.textContent = 'Network';
+        subEl.textContent = `Primary interface: ${network.interface}`;
+        topLbl.textContent = `${netMax.toFixed(0)} KB/s`;
+        renderMainGraph(hist.network, netMax);
+        metrics = [
+          ['Receive (RX)', `${network.rxKbS.toFixed(1)} KB/s`],
+          ['Send (TX)', `${network.txKbS.toFixed(1)} KB/s`],
+          ['Interface', network.interface],
+          ['Total RX', `${network.rxTotalMb.toFixed(1)} MB`],
+          ['Total TX', `${network.txTotalMb.toFixed(1)} MB`],
+          ['Status', 'Connected']
+        ];
+      }
+
+      gridEl.innerHTML = metrics.map(([lbl, val]) => `
+        <div class="metric-cell">
+          <div class="metric-lbl">${esc(lbl)}</div>
+          <div class="metric-val">${esc(val)}</div>
+        </div>`).join('');
+    }
+
+    function renderMeta(meta) {
+      const startup = (meta && meta.startup) || [];
+      const services = (meta && meta.services) || [];
+
+      document.getElementById('startupCountChip').textContent = `${startup.length} items`;
+      const sBody = document.getElementById('startupBody');
+      if (!startup.length) {
+        sBody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">No startup entries found in ~/.config/niri/config.kdl or ~/.config/autostart/</td></tr>';
+      } else {
+        sBody.innerHTML = startup.map((item) => {
+          const cls = item.status === 'Enabled' ? 'ok' : 'neutral';
+          return `<tr>
+            <td>${esc(item.name)}</td>
+            <td><span class="status-pill neutral">${esc(item.source)}</span></td>
+            <td class="mono">${esc(item.command)}</td>
+            <td><span class="status-pill ${cls}">${esc(item.status)}</span></td>
+          </tr>`;
+        }).join('');
+      }
+
+      const svcBody = document.getElementById('servicesBody');
+      svcBody.innerHTML = services.map((svc) => {
+        let cls = 'neutral';
+        if (svc.status === 'active' || svc.status === 'running') cls = 'ok';
+        else if (svc.status === 'failed') cls = 'err';
+        else if (svc.status === 'inactive' || svc.status === 'activating') cls = 'warn';
+        return `<tr>
+          <td>${esc(svc.name)}</td>
+          <td><span class="status-pill neutral">${esc(svc.scope)}</span></td>
+          <td style="color:var(--muted);">${esc(svc.description)}</td>
+          <td><span class="status-pill ${cls}">${esc(svc.status)}</span></td>
+        </tr>`;
+      }).join('');
+    }
+
+    document.getElementById('btnRefreshStartup').addEventListener('click', () => postApp({ action: 'refreshMeta' }));
+    document.getElementById('btnRefreshServices').addEventListener('click', () => postApp({ action: 'refreshMeta' }));
+
+    /* Host Callbacks */
+    window.__junoApplyAppTheme = function (payload) {
+      if (payload && payload.theme) applyMonitorTheme(payload.theme);
+    };
+
+    window.__junoMonitorSample = function (snap) {
+      if (!snap) return;
+      latestSample = snap;
+      hist.cpu.push(snap.cpu.pct || 0); hist.cpu.shift();
+      hist.memory.push(snap.memory.pct || 0); hist.memory.shift();
+      hist.disk.push((snap.disk.readMbS || 0) + (snap.disk.writeMbS || 0)); hist.disk.shift();
+      hist.network.push((snap.network.rxKbS || 0) + (snap.network.txKbS || 0)); hist.network.shift();
+
+      document.getElementById('footSummary').textContent = `CPU ${snap.cpu.pct.toFixed(0)}% · RAM ${snap.memory.pct.toFixed(0)}%`;
+      document.getElementById('footUptime').textContent = `Uptime ${snap.cpu.uptime}`;
+      document.getElementById('footZram').textContent = snap.memory.zramActive
+        ? `zram ${snap.memory.zramComprMb.toFixed(0)} MB compr`
+        : `Swap ${snap.memory.swapUsedMb.toFixed(0)} MB`;
+
+      renderProcesses();
+      renderPerformance();
+    };
+
+    window.__junoMonitorMeta = function (meta) {
+      renderMeta(meta);
+    };
+
+    window.__junoEndTaskResult = function (res) {
+      if (!res) return;
+      procToast.textContent = res.message || (res.ok ? 'Process terminated' : 'Unable to terminate process');
+      procToast.classList.add('open');
+      setTimeout(() => procToast.classList.remove('open'), 3200);
+    };
+
+    applyMonitorTheme('sill');
+    postApp({ action: 'ready' });
+  </script>
+</body>
+</html>

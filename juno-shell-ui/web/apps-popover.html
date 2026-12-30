@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juno Apps Pop-out</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    html, body {
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
+    }
+
+    body {
+      padding: 18px 22px 26px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    body.edge-top { align-items: flex-start; }
+    body.edge-left { align-items: center; justify-content: flex-start; }
+    body.edge-right { align-items: center; justify-content: flex-end; }
+
+    /* Grouped Apps Frosted Liquid Glass Pop-out (crisp 0.8px hairline only, zero inset rim glow) */
+    #appsPopover {
+      width: 100%;
+      border-radius: 22px;
+      padding: 15px 16px 16px;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--panel-hairline);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      opacity: 0;
+      transform: translateY(16px);
+      transition:
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.edge-top #appsPopover { transform: translateY(-16px); }
+    body.edge-left #appsPopover { transform: translateX(-16px); }
+    body.edge-right #appsPopover { transform: translateX(16px); }
+
+    #appsPopover.is-open {
+      opacity: 1;
+      transform: translateX(0) translateY(0);
+    }
+    #appsPopover.is-closing {
+      opacity: 0;
+      transition:
+        transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease-out;
+    }
+
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pop-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .group-block {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .group-lbl {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding-left: 2px;
+    }
+
+    .app-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .app-tile {
+      padding: 10px 9px;
+      border-radius: 13px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 140ms ease-out, border-color 140ms ease-out;
+    }
+    .app-tile:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .app-ico {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border);
+      background: var(--pane);
+      color: var(--accent-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .app-meta {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .app-name {
+      font-size: 12px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .app-sub {
+      font-size: 9.5px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body class="theme-sill edge-bottom">
+  <section id="appsPopover" role="dialog" aria-label="Juno Applications">
+    <div class="pop-head">
+      <span class="pop-title">
+        <span id="popEmblem" class="ico-wrap"></span>
+        <span>Applications</span>
+      </span>
+      <button type="button" class="icon-btn" id="btnCloseApps" title="Close (Esc)" aria-label="Close">
+        <i data-icon="x" data-size="14"></i>
+      </button>
+    </div>
+
+    <div class="group-block">
+      <span class="group-lbl">Juno Basic</span>
+      <div class="app-grid">
+        <button type="button" class="app-tile" data-app="chat">
+          <span class="app-ico"><i data-icon="message-circle" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Chat</span><span class="app-sub">Assistant</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="files">
+          <span class="app-ico"><i data-icon="folder" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Files</span><span class="app-sub">Explorer</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="terminal">
+          <span class="app-ico"><i data-icon="terminal" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Terminal</span><span class="app-sub">bash · jn CLI</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="monitor">
+          <span class="app-ico"><i data-icon="activity" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Task Manager</span><span class="app-sub">Live /proc</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="browser">
+          <span class="app-ico"><i data-icon="globe" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Zen Browser</span><span class="app-sub">Wayland Web</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="workspace">
+          <span class="app-ico"><i data-icon="layers" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Notes &amp; Tasks</span><span class="app-sub">Workspace</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="group-block">
+      <span class="group-lbl">Juno Studio</span>
+      <div class="app-grid">
+        <button type="button" class="app-tile" data-app="word">
+          <span class="app-ico"><i data-icon="file-text" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Juno Word</span><span class="app-sub">Documents</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="slides">
+          <span class="app-ico"><i data-icon="presentation" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Juno Slides</span><span class="app-sub">Decks &amp; Morph</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="gallery">
+          <span class="app-ico"><i data-icon="images" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Gallery</span><span class="app-sub">3D Museum</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="storyboard">
+          <span class="app-ico"><i data-icon="book-open" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Storyboard</span><span class="app-sub">Progression</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="piano">
+          <span class="app-ico"><i data-icon="music" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Piano Studio</span><span class="app-sub">Orchestra</span></span>
+        </button>
+        <button type="button" class="app-tile" data-app="devifer">
+          <span class="app-ico"><i data-icon="code" data-size="16"></i></span>
+          <span class="app-meta"><span class="app-name">Devifer</span><span class="app-sub">Workbench</span></span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script>
+    window.junoRenderIcons();
+    document.getElementById('popEmblem').innerHTML = window.junoClamPearlSvg(17);
+
+    const popEl = document.getElementById('appsPopover');
+
+    window.__junoAppsPrepareIn = function () {
+      popEl.classList.remove('is-open', 'is-closing');
+      void popEl.offsetWidth;
+    };
+
+    window.__junoAppsAnimateIn = function () {
+      popEl.classList.remove('is-closing');
+      requestAnimationFrame(() => requestAnimationFrame(() => popEl.classList.add('is-open')));
+    };
+
+    window.__junoAppsAnimateOut = function () {
+      popEl.classList.remove('is-open');
+      popEl.classList.add('is-closing');
+    };
+
+    window.__junoSyncState = function (payload) {
+      const st = (payload && payload.state) || {};
+      if (st.theme) window.junoApplyTheme(st.theme);
+      const edge = st.dockEdge || 'bottom';
+      document.body.classList.remove('edge-bottom', 'edge-top', 'edge-left', 'edge-right');
+      document.body.classList.add(`edge-${edge}`);
+    };
+
+    document.querySelectorAll('.app-tile[data-app]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        window.junoPostShell({ action: 'launch', app: btn.dataset.app, closeApps: true });
+      });
+    });
+
+    document.getElementById('btnCloseApps').addEventListener('click', () => {
+      window.junoPostShell({ action: 'hideApps' });
+    });
+
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        window.junoPostShell({ action: 'hideApps' });
+      }
+    });
+
+    window.junoApplyTheme('sill');
+    window.junoPostShell({ action: 'ready' });
+  </script>
+</body>
+</html>
