@@ -332,3 +332,65 @@ body.theme-sill .juno-dd-portal {
   color: var(--accent-text);
   font-weight: 600;
 }
+
+/* Restored Juno v2 Liquid Glass Sliding Panel & Drawer Motion (GPU transform + opacity only)
+ * Mirrors vendor/juno_v2 CommandPanel.svelte (0.44s-0.48s glass sweep) & GallerySubSettings.svelte (280ms cubic-bezier(0.22, 1, 0.36, 1)). */
+:root {
+  --juno-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --juno-slide-in-ms: 280ms;
+  --juno-slide-out-ms: 220ms;
+}
+
+.juno-slide-drawer {
+  transform: translateX(36px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--juno-slide-in-ms) var(--juno-slide-ease),
+    opacity 220ms var(--juno-slide-ease);
+}
+.juno-slide-drawer.is-open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.juno-slide-drawer.is-closing {
+  transform: translateX(28px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--juno-slide-out-ms) var(--juno-slide-ease),
+    opacity 180ms ease-out;
+}
+
+.juno-glass-sweep {
+  position: absolute;
+  inset: -30% -20%;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.16) 47%,
+    var(--accent-soft) 53%,
+    transparent 100%
+  );
+}
+.juno-glass-sweep.sweep-up {
+  animation: junoGlassSweepUp 440ms var(--juno-slide-ease) both;
+}
+.juno-glass-sweep.sweep-down {
+  animation: junoGlassSweepDown 440ms var(--juno-slide-ease) both;
+}
+
+@keyframes junoGlassSweepUp {
+  0%   { transform: translateY(105%); opacity: 0; }
+  42%  { opacity: 0.85; }
+  100% { transform: translateY(-105%); opacity: 0; }
+}
+@keyframes junoGlassSweepDown {
+  0%   { transform: translateY(-105%); opacity: 0; }
+  42%  { opacity: 0.85; }
+  100% { transform: translateY(105%); opacity: 0; }
+}

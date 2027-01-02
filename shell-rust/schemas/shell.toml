@@ -120,3 +120,8 @@ boot_command_panel_takeover = true
 default_sort = "recently_saved"
 show_left_notes_pane = true
 show_right_folders_pane = true
+
+[sound]
+# 100% offline Web Audio API Liquid Glass UI Sound Engine.
+ui_sounds_enabled = true
+ui_sound_volume = 75

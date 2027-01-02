@@ -1,3 +1,55 @@
+# Phase 7 Cross-Model Audit - PASS
+
+- **Verdict**: **PASS**
+- **Audited**: `master...HEAD` range plus the current Phase 7 worktree, against `rules.md` and `phase.md` Section 7.4.
+- **Note**: `master` and `HEAD` currently resolve to the same commit (`bdf38c4e438d4579430f3536f71dfff0e65fc742`), so `master...HEAD` has no committed diff; the Phase 7 implementation is present in the working tree and was audited directly.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Proprietary NVIDIA stack | PASS | [provision-base.sh](/g:/juno_os/os-base/scripts/provision-base.sh:409) installs `nvidia-kernel-dkms`, `nvidia-driver`, and `nvidia-smi`; [install-juno-os.sh](/g:/juno_os/scripts/install-juno-os.sh:456) contains no executable open-kernel reference. |
+| No open-kernel driver | PASS | Executable/source scan found 0 `nvidia-open-kernel-dkms` references outside test/documentation mentions. |
+| Hybrid iGPU fallback | PASS | [configure-hybrid-igpu.sh](/g:/juno_os/os-base/scripts/configure-hybrid-igpu.sh:65) pins Intel only for detected Intel+NVIDIA topology and removes stale state on single-GPU hardware. |
+| RAM preload fallback | PASS | [juno-ui-preload.sh](/g:/juno_os/os-base/scripts/juno-ui-preload.sh:128) skips Celeron and sub-threshold RAM safely. |
+| Rust compact profile fix | PASS | [main.rs](/g:/juno_os/shell-rust/crates/jn/src/main.rs:386) uses `hp.is_compact()` and contains no `hp.is_celeron()` call. |
+| Vendor untouched | PASS | `git diff master...HEAD -- vendor/juno_v2` and `git status --short -- vendor/juno_v2` returned empty. |
+| Line endings / .bat / secrets | PASS | 0 CRLF source files, 0 `.bat` files, 0 hardcoded password/token literals. |
+| Static UI hygiene | PASS | 0 native `<select>` tags and 0 external CDN URL matches in `juno-shell-ui/web/`. |
+| pytest root gate | PASS | `python -m pytest`: **205 passed, 0 failed**; `pytest.ini` excludes `vendor`, `.git`, and `target`. |
+
+**Critical / High / Medium findings**: None.
+
+- **Signed**: Cross-model audit - Phase 7.4 gate **PASS**.
+
+# Self-Audit Report - Phase 6 GUI Polish, Bare-Metal Fixes, Devifer & Dynamic Panels
+
+- **Verdict**: **FAIL (Verification Gate)**
+- **Phase Audited**: Phase 6 Sections 6.1-6.8
+- **Branch**: current `HEAD` against `master...HEAD`
+- **Auditor**: Cross-model audit (Gemini Neon / Copilot SDK)
+- **Merge Status**: **NOT MERGED TO MASTER**
+
+## Automated Verification
+
+| # | Check | Status | Evidence |
+| :-: | :--- | :-: | :--- |
+| 1 | Protected Phase 6 scope | **PASS** | `git status --short -- vendor/juno_v2 scripts/install-juno-os.sh os-base/scripts/provision-base.sh` and `git diff master...HEAD -- ...` returned empty. |
+| 2 | Web hygiene | **PASS** | 0 native `<select>` tags, 0 external CDN URLs, 0 CRLF files, 0 `.bat` files, 0 hardcoded password/token literals. |
+| 3 | Dock / hybrid GPU / Devifer | **PASS** | Dock uses argv-only `niri msg action focus-window --id <id>` at [niri_windows.py](/g:/juno_os/juno-shell-ui/host/niri_windows.py:467); integer dispatch is allowlisted at [juno_shell_ui.py](/g:/juno_os/juno-shell-ui/host/juno_shell_ui.py:1369). Hybrid GPU env is implemented in [config.py](/g:/juno_os/juno-shell-ui/host/config.py:348) and [main.rs](/g:/juno_os/shell-rust/crates/jn/src/main.rs:374). |
+| 4 | Bridge telemetry and safety | **PASS** | GPU, Wi-Fi, Bluetooth/USB, power, and LAN share implementations are present in [hardware_api.py](/g:/juno_os/juno-bridge/daemon/hardware_api.py:288), [hardware_api.py](/g:/juno_os/juno-bridge/daemon/hardware_api.py:638), [hardware_api.py](/g:/juno_os/juno-bridge/daemon/hardware_api.py:915), and [hardware_api.py](/g:/juno_os/juno-bridge/daemon/hardware_api.py:1026). |
+| 5 | UI / panels / animations | **PASS** | Edge-to-edge wave fix is at [desktop.html](/g:/juno_os/juno-shell-ui/web/desktop.html:502); glass motion is at [glass.css](/g:/juno_os/juno-shell-ui/web/shared/glass.css:337); File Manager layout, icons, themes, clock, QR, and dynamic panels are covered by project Phase 6 tests. |
+| 6 | Project Python pytest | **PASS** | `python -m pytest juno-shell-ui/tests juno-bridge/tests`: **192 passed, 0 failed**. |
+| 7 | Rust `cargo check` / `cargo test` | **FAIL** | `cargo` is not available on this host PATH, so exact counts cannot be verified. |
+| 8 | Repository-wide pytest collection | **FAIL** | `python -m pytest` reached collection with 192 project-owned items but read-only `vendor/juno_v2` tests produced 26 import errors for missing `fastapi`, `PIL`, `httpx`, and `docx`; no Phase 6 code tests failed. |
+
+## Findings
+
+- **Medium** - Rust verification is incomplete: `cargo` is missing from the host PATH. Fix required before merge: install/provision the Rust toolchain and rerun `cargo check` and `cargo test` in [Cargo.toml](/g:/juno_os/shell-rust/Cargo.toml:1).
+- **Medium** - Repository-wide pytest collection is environment-blocked by dependencies in read-only `vendor/juno_v2/tests/`. This does not authorize vendor edits. Install `fastapi`, `PIL`, `httpx`, and `python-docx` in the verification environment, then rerun the full suite.
+
+No Critical or High code findings were established by this audit; project-owned Phase 6 tests pass, protected paths are untouched, and static hygiene passes.
+
+- **Signed**: Cross-model audit - Phase 6 verification gate remains **LOCKED** pending Rust toolchain verification and the clean full pytest run.
+
 # Self-Audit Report — Phase 4 Pixel-Accurate Liquid Glass Shell UI (Solo Antigravity Mode)
 
 - **Verdict**: **PASS (Build, Visual Parity & Local Tests) — PENDING Debian 13.8 VM Live Verification**

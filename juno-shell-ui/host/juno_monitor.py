@@ -195,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
         width=940,
         height=610,
         initial_badge="Live /proc",
+        app_theme_key="monitor",
         on_js_message=on_js_message,
         on_ready=on_ready,
     )

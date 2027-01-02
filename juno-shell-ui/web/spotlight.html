@@ -113,6 +113,7 @@
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
   <script src="shared/optics.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
 
@@ -253,6 +254,7 @@
     window.__junoSyncState = function (payload) {
       const st = (payload && payload.state) || {};
       spotState = Object.assign({}, spotState, st);
+      if (window.JunoSounds) window.JunoSounds.syncFromPayload(payload);
       if (payload && payload.optics) {
         spotOpticsPayload = payload.optics;
       }
@@ -289,6 +291,7 @@
       selectedIdx = 0;
       render('');
       renderSpotOptics();
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen();
       boxEl.classList.remove('is-open');
       void boxEl.offsetWidth;
       requestAnimationFrame(() => requestAnimationFrame(() => boxEl.classList.add('is-open')));
@@ -297,6 +300,7 @@
 
     window.__junoSearchAnimateOut = function () {
       boxEl.classList.remove('is-open');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelClose();
     };
 
     input.addEventListener('input', (e) => {

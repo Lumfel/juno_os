@@ -482,6 +482,39 @@ def focus_niri_window(win_id: int) -> bool:
         return False
 
 
+def focus_or_raise_niri_window(
+    win_id: int,
+    tracked_minimized: MutableMapping[int, Any] | None = None,
+) -> bool:
+    """Focus and raise any open or minimized window to the front via `niri msg action focus-window --id`."""
+    wid = int(win_id)
+    if tracked_minimized is not None and wid in tracked_minimized:
+        return restore_niri_window(wid, tracked_minimized)
+    # Check if the window is parked on the `juno-minimized` workspace even if not in tracked_minimized
+    windows = query_niri_windows(tracked_minimized=tracked_minimized)
+    match = next((w for w in windows if w["id"] == wid), None)
+    if match is not None and match.get("minimized"):
+        return restore_niri_window(wid, tracked_minimized)
+    return focus_niri_window(wid)
+
+
+def find_window_by_app_id(
+    app_ids: Collection[str],
+    *,
+    windows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Return the first open niri window matching one of `app_ids` (case-insensitive)."""
+    wanted = {a.strip().lower() for a in app_ids if a and a.strip()}
+    if not wanted:
+        return None
+    live = query_niri_windows() if windows is None else windows
+    for w in live:
+        aid = str(w.get("appId") or "").strip().lower()
+        if aid in wanted:
+            return w
+    return None
+
+
 def close_niri_window(win_id: int) -> bool:
     niri_bin = resolve_niri_binary()
     if niri_bin is None:

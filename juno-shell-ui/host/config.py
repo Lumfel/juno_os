@@ -17,7 +17,28 @@ import urllib.request
 DEFAULT_SHELL_TOML = "~/.config/juno/shell.toml"
 DEFAULT_BOOT_TOML = "~/.config/juno/boot.toml"
 DEFAULT_PROFILE_TOML = "~/.config/juno/profile.toml"
+DEFAULT_APP_THEMES_TOML = "~/.config/juno/app-themes.toml"
+DEFAULT_CLOCK_WIDGET_TOML = "~/.config/juno/clock-widget.toml"
 DEFAULT_DEVIFER_NOTES = "~/.local/share/juno/devifer/notes.toml"
+
+APP_THEME_KEYS: tuple[str, ...] = ("shell", "terminal", "files", "monitor", "devifer")
+CLOCK_SURFACES: tuple[str, ...] = ("glass", "blur", "transparent")
+CLOCK_ORIENTATIONS: tuple[str, ...] = ("horizontal", "vertical")
+DEFAULT_CLOCK_WIDGET_CONFIG: dict[str, Any] = {
+    "surface": "transparent",
+    "borderEnabled": False,
+    "borderWidthPx": 0.8,
+    "borderOpacity": 22,
+    "borderRadiusPx": 18,
+    "fontFamily": "Inter",
+    "orientation": "horizontal",
+    "scale": 100,
+    "xPct": 50.0,
+    "yPct": 34.0,
+    "locked": True,
+    "showDate": True,
+    "showSeconds": False,
+}
 SYSTEM_HW_PROFILE = "/etc/juno/hardware-profile.toml"
 USER_HW_PROFILE = "~/.config/juno/hardware-profile.toml"
 
@@ -39,6 +60,10 @@ VALID_SHELL_THEMES: tuple[str, ...] = (*VALID_THEMES, GLASS_DYNAMIC_THEME)
 GLASS_BLUR_MIN = 0
 GLASS_BLUR_MAX = 28
 GLASS_BLUR_DEFAULT = 14
+
+UI_SOUND_VOLUME_MIN = 0
+UI_SOUND_VOLUME_MAX = 100
+UI_SOUND_VOLUME_DEFAULT = 75
 
 VALID_ORIENTATIONS: tuple[str, ...] = ("original", "central", "top_center")
 VALID_DOCK_EDGES: tuple[str, ...] = ("bottom", "top", "left", "right")
@@ -324,9 +349,54 @@ def compute_effective_edition(hw_profile: str, requested_edition: str) -> str:
     return "full_victus"
 
 
+def detect_hybrid_intel_nvidia_gpu(
+    drm_root: Path = Path("/sys/class/drm"),
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Return True when both Intel (0x8086) and NVIDIA (0x10de) DRM GPUs are present.
+
+    Used on hybrid PRIME/Optimus laptops (e.g., HP Victus Intel UHD + NVIDIA RTX 4050)
+    to export `WEBKIT_DISABLE_DMABUF_RENDERER=1` so WebKitGTK 6.0 never drops out across GPUs.
+    """
+    env = os.environ if environ is None else environ
+    override = str(env.get("JUNO_HYBRID_GPU", "")).strip().lower()
+    if override in ("1", "true", "yes"):
+        return True
+    if override in ("0", "false", "no"):
+        return False
+
+    if not drm_root.is_dir():
+        return False
+    has_intel = False
+    has_nvidia = False
+    try:
+        for entry in drm_root.iterdir():
+            name = entry.name
+            if not name.startswith("card") or "-" in name:
+                continue
+            vendor_file = entry / "device" / "vendor"
+            if not vendor_file.is_file():
+                continue
+            try:
+                vendor = vendor_file.read_text(encoding="utf-8", errors="ignore").strip().lower()
+            except OSError:
+                continue
+            if vendor == "0x8086":
+                has_intel = True
+            elif vendor == "0x10de":
+                has_nvidia = True
+            if has_intel and has_nvidia:
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def resolve_renderer_env_defaults(
     hw_profile: str,
     effective_edition: str | None = None,
+    *,
+    hybrid_gpu: bool | None = None,
 ) -> dict[str, str]:
     """Return profile-aware GTK4 + WebKitGTK 6.0 Wayland renderer defaults.
 
@@ -338,12 +408,13 @@ def resolve_renderer_env_defaults(
       (avoids VMSVGA `vmwgfx` GL gray screens and GTK4 Cairo + WebKit SHM partial-damage wipes).
     - `celeron_compact`: native GPU `GSK_RENDERER=ngl` (no `LIBGL_ALWAYS_SOFTWARE`) +
       `WEBKIT_DISABLE_COMPOSITING_MODE=1` (saves ~40-80 MB tile-cache RAM and prevents partial-damage wipes).
-    - `full_victus`: native GPU `GSK_RENDERER=ngl` at full 60fps hardware compositing
-      (paired with per-WebView `UseDamagingInformationForCompositing=False` &
-      `PropagateDamagingInformation=False` on transparent shell overlays).
+    - `full_victus`: native GPU `GSK_RENDERER=ngl` at full 60fps hardware compositing;
+      automatically adds `WEBKIT_DISABLE_DMABUF_RENDERER=1` when hybrid Intel + NVIDIA GPUs are detected
+      so wallpaper, dock, panels, and floating WebKitGTK apps never drop out on boot.
     """
     prof = (hw_profile or "full_victus").strip().lower()
     ed = (effective_edition or "").strip().lower()
+    is_hybrid = detect_hybrid_intel_nvidia_gpu() if hybrid_gpu is None else bool(hybrid_gpu)
     if prof == "virtualbox":
         return {
             "GTK_A11Y": "none",
@@ -353,21 +424,29 @@ def resolve_renderer_env_defaults(
             "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         }
     if prof == "celeron_compact" or ed == "celeron_compact":
-        return {
+        out = {
             "GTK_A11Y": "none",
             "GSK_RENDERER": "ngl",
             "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         }
-    return {
+        if is_hybrid:
+            out["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        return out
+    out = {
         "GTK_A11Y": "none",
         "GSK_RENDERER": "ngl",
     }
+    if is_hybrid:
+        out["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+    return out
 
 
 def apply_renderer_env_defaults(
     environ: MutableMapping[str, str] | None = None,
     hw_profile: str | None = None,
     effective_edition: str | None = None,
+    *,
+    hybrid_gpu: bool | None = None,
 ) -> dict[str, str]:
     """Apply profile-aware renderer defaults without overwriting caller-provided env vars."""
     env = os.environ if environ is None else environ
@@ -375,7 +454,12 @@ def apply_renderer_env_defaults(
     if not resolved_hw:
         env_hw = env.get("JUNO_HARDWARE_PROFILE", "").strip().lower()
         resolved_hw = env_hw or load_hardware_info().profile
-    defaults = resolve_renderer_env_defaults(resolved_hw, effective_edition)
+    is_hybrid = detect_hybrid_intel_nvidia_gpu(environ=env) if hybrid_gpu is None else bool(hybrid_gpu)
+    defaults = resolve_renderer_env_defaults(
+        resolved_hw,
+        effective_edition,
+        hybrid_gpu=is_hybrid,
+    )
     applied: dict[str, str] = {}
     for key, val in defaults.items():
         if not env.get(key):
@@ -415,6 +499,9 @@ class ShellState:
     prism_fringe: int = 68
     caustic_rim: int = 80
     glass_blur: int = GLASS_BLUR_DEFAULT
+    # Liquid Glass UI Sound Engine ([sound] in ~/.config/juno/shell.toml)
+    ui_sounds_enabled: bool = True
+    ui_sound_volume: int = UI_SOUND_VOLUME_DEFAULT
     # Boot settings mirror (~/.config/juno/boot.toml)
     boot_enabled: bool = True
     final_landing_theme: str = "sill"
@@ -462,6 +549,8 @@ class ShellState:
             "causticRim": self.caustic_rim,
             "glassBlur": 0 if self.is_compact else self.glass_blur,
             "isGlassDynamic": (not self.is_compact) and (self.theme == GLASS_DYNAMIC_THEME),
+            "uiSoundsEnabled": self.ui_sounds_enabled,
+            "uiSoundVolume": self.ui_sound_volume,
             "bootEnabled": self.boot_enabled,
             "finalLandingTheme": self.final_landing_theme,
             "ownerDisplayName": self.owner_display_name,
@@ -548,6 +637,7 @@ def load_shell_state(
     pw_sec = s_data.get("power", {})
     gm_sec = s_data.get("game_mode", {})
     op_sec = s_data.get("optics", {})
+    snd_sec = s_data.get("sound", {})
 
     def _clamp_pct(val: Any, default_v: int) -> int:
         try:
@@ -571,6 +661,16 @@ def load_shell_state(
     refraction_strength = _clamp_pct(op_sec.get("refraction_strength", 78), 78)
     prism_fringe = _clamp_pct(op_sec.get("prism_fringe", 68), 68)
     caustic_rim = _clamp_pct(op_sec.get("caustic_rim", 80), 80)
+
+    ui_sounds_enabled = (
+        bool(snd_sec.get("ui_sounds_enabled")) if "ui_sounds_enabled" in snd_sec else True
+    )
+    ui_sound_volume = _clamp_range(
+        snd_sec.get("ui_sound_volume", UI_SOUND_VOLUME_DEFAULT),
+        UI_SOUND_VOLUME_MIN,
+        UI_SOUND_VOLUME_MAX,
+        UI_SOUND_VOLUME_DEFAULT,
+    )
 
     raw_power_mode = str(pw_sec.get("mode", "balanced")).strip().lower()
     power_mode = raw_power_mode if raw_power_mode in ("power_saver", "balanced", "performance") else "balanced"
@@ -657,6 +757,8 @@ def load_shell_state(
         prism_fringe=prism_fringe,
         caustic_rim=caustic_rim,
         glass_blur=glass_blur,
+        ui_sounds_enabled=ui_sounds_enabled,
+        ui_sound_volume=ui_sound_volume,
         boot_enabled=bool(boot_sec.get("enabled", True)),
         final_landing_theme=final_landing,
         owner_display_name=owner_display_name,
@@ -781,6 +883,18 @@ def save_shell_updates(
                 "optics",
                 "glass_blur",
                 max(GLASS_BLUR_MIN, min(GLASS_BLUR_MAX, int(patch["glassBlur"]))),
+            )
+        except (TypeError, ValueError):
+            pass
+    if "uiSoundsEnabled" in patch:
+        put(s_updates, "sound", "ui_sounds_enabled", bool(patch["uiSoundsEnabled"]))
+    if "uiSoundVolume" in patch:
+        try:
+            put(
+                s_updates,
+                "sound",
+                "ui_sound_volume",
+                max(UI_SOUND_VOLUME_MIN, min(UI_SOUND_VOLUME_MAX, int(patch["uiSoundVolume"]))),
             )
         except (TypeError, ValueError):
             pass
@@ -922,3 +1036,160 @@ def sync_foot_theme_async(theme_key: str | None = None) -> None:
     if theme_key is not None and theme_key not in VALID_THEMES:
         return
     threading.Thread(target=sync_foot_theme_now, args=(theme_key,), daemon=True).start()
+
+
+def load_app_theme_overrides(path: Path | None = None) -> dict[str, str]:
+    """Load per-app theme overrides from `~/.config/juno/app-themes.toml` (`follow` = system theme)."""
+    target = path or expand_path(DEFAULT_APP_THEMES_TOML)
+    out = {k: "follow" for k in APP_THEME_KEYS}
+    data = read_toml_safe(target)
+    sec = data.get("app_themes", {}) if isinstance(data, dict) else {}
+    if isinstance(sec, dict):
+        for key in APP_THEME_KEYS:
+            val = str(sec.get(key, "follow")).strip().lower()
+            if val == "follow" or val in VALID_SHELL_THEMES:
+                out[key] = val
+    return out
+
+
+def save_app_theme_overrides(
+    patch: Mapping[str, Any],
+    path: Path | None = None,
+) -> dict[str, str]:
+    """Persist per-app theme overrides atomically to `~/.config/juno/app-themes.toml`."""
+    target = path or expand_path(DEFAULT_APP_THEMES_TOML)
+    current = load_app_theme_overrides(target)
+    for key in APP_THEME_KEYS:
+        if key in patch:
+            val = str(patch[key] or "follow").strip().lower()
+            if val == "follow" or val in VALID_SHELL_THEMES:
+                current[key] = val
+    patch_toml_keys(target, {"app_themes": current})
+    return current
+
+
+def resolve_app_theme(
+    app_key: str,
+    system_theme: str,
+    *,
+    overrides: Mapping[str, str] | None = None,
+    path: Path | None = None,
+) -> str:
+    """Resolve effective theme for an app (`shell`, `terminal`, `files`, `monitor`, `devifer`)."""
+    ov = overrides if overrides is not None else load_app_theme_overrides(path)
+    chosen = str(ov.get(app_key, "follow")).strip().lower()
+    if chosen and chosen != "follow" and chosen in VALID_SHELL_THEMES:
+        return chosen
+    return system_theme if system_theme in VALID_SHELL_THEMES else "sill"
+
+
+def load_clock_widget_config(path: Path | None = None) -> dict[str, Any]:
+    """Load Desktop Clock Widget Studio settings & locked coordinates from `~/.config/juno/clock-widget.toml`."""
+    target = path or expand_path(DEFAULT_CLOCK_WIDGET_TOML)
+    cfg = dict(DEFAULT_CLOCK_WIDGET_CONFIG)
+    data = read_toml_safe(target)
+    sec = data.get("clock_widget", {}) if isinstance(data, dict) else {}
+    if not isinstance(sec, dict):
+        return cfg
+    surf = str(sec.get("surface", cfg["surface"])).strip().lower()
+    if surf in CLOCK_SURFACES:
+        cfg["surface"] = surf
+    orient = str(sec.get("orientation", cfg["orientation"])).strip().lower()
+    if orient in CLOCK_ORIENTATIONS:
+        cfg["orientation"] = orient
+    if "borderEnabled" in sec:
+        cfg["borderEnabled"] = bool(sec["borderEnabled"])
+    if "borderWidthPx" in sec:
+        try:
+            cfg["borderWidthPx"] = round(max(0.5, min(3.0, float(sec["borderWidthPx"]))), 1)
+        except (TypeError, ValueError):
+            pass
+    if "borderOpacity" in sec:
+        try:
+            cfg["borderOpacity"] = max(0, min(100, int(sec["borderOpacity"])))
+        except (TypeError, ValueError):
+            pass
+    if "borderRadiusPx" in sec:
+        try:
+            cfg["borderRadiusPx"] = max(0, min(36, int(sec["borderRadiusPx"])))
+        except (TypeError, ValueError):
+            pass
+    if "fontFamily" in sec and str(sec["fontFamily"]).strip():
+        cfg["fontFamily"] = str(sec["fontFamily"]).strip()[:48]
+    if "scale" in sec:
+        try:
+            cfg["scale"] = max(60, min(170, int(sec["scale"])))
+        except (TypeError, ValueError):
+            pass
+    if "xPct" in sec:
+        try:
+            cfg["xPct"] = round(max(4.0, min(96.0, float(sec["xPct"]))), 2)
+        except (TypeError, ValueError):
+            pass
+    if "yPct" in sec:
+        try:
+            cfg["yPct"] = round(max(4.0, min(92.0, float(sec["yPct"]))), 2)
+        except (TypeError, ValueError):
+            pass
+    if "locked" in sec:
+        cfg["locked"] = bool(sec["locked"])
+    if "showDate" in sec:
+        cfg["showDate"] = bool(sec["showDate"])
+    if "showSeconds" in sec:
+        cfg["showSeconds"] = bool(sec["showSeconds"])
+    return cfg
+
+
+def save_clock_widget_config(
+    patch: Mapping[str, Any],
+    path: Path | None = None,
+) -> dict[str, Any]:
+    """Persist Desktop Clock Widget Studio settings atomically to `~/.config/juno/clock-widget.toml`."""
+    target = path or expand_path(DEFAULT_CLOCK_WIDGET_TOML)
+    cfg = load_clock_widget_config(target)
+    if "surface" in patch and str(patch["surface"]).strip().lower() in CLOCK_SURFACES:
+        cfg["surface"] = str(patch["surface"]).strip().lower()
+    if "orientation" in patch and str(patch["orientation"]).strip().lower() in CLOCK_ORIENTATIONS:
+        cfg["orientation"] = str(patch["orientation"]).strip().lower()
+    if "borderEnabled" in patch:
+        cfg["borderEnabled"] = bool(patch["borderEnabled"])
+    if "borderWidthPx" in patch:
+        try:
+            cfg["borderWidthPx"] = round(max(0.5, min(3.0, float(patch["borderWidthPx"]))), 1)
+        except (TypeError, ValueError):
+            pass
+    if "borderOpacity" in patch:
+        try:
+            cfg["borderOpacity"] = max(0, min(100, int(patch["borderOpacity"])))
+        except (TypeError, ValueError):
+            pass
+    if "borderRadiusPx" in patch:
+        try:
+            cfg["borderRadiusPx"] = max(0, min(36, int(patch["borderRadiusPx"])))
+        except (TypeError, ValueError):
+            pass
+    if "fontFamily" in patch and str(patch["fontFamily"]).strip():
+        cfg["fontFamily"] = str(patch["fontFamily"]).strip()[:48]
+    if "scale" in patch:
+        try:
+            cfg["scale"] = max(60, min(170, int(patch["scale"])))
+        except (TypeError, ValueError):
+            pass
+    if "xPct" in patch:
+        try:
+            cfg["xPct"] = round(max(4.0, min(96.0, float(patch["xPct"]))), 2)
+        except (TypeError, ValueError):
+            pass
+    if "yPct" in patch:
+        try:
+            cfg["yPct"] = round(max(4.0, min(92.0, float(patch["yPct"]))), 2)
+        except (TypeError, ValueError):
+            pass
+    if "locked" in patch:
+        cfg["locked"] = bool(patch["locked"])
+    if "showDate" in patch:
+        cfg["showDate"] = bool(patch["showDate"])
+    if "showSeconds" in patch:
+        cfg["showSeconds"] = bool(patch["showSeconds"])
+    patch_toml_keys(target, {"clock_widget": cfg})
+    return cfg

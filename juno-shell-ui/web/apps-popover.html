@@ -152,7 +152,7 @@
     <div class="group-block">
       <div class="pop-head">
         <span class="group-lbl">Juno Basic</span>
-        <button type="button" class="icon-btn" id="btnCloseApps" title="Close" aria-label="Close">
+        <button type="button" class="icon-btn" id="btnCloseApps" title="Close" aria-label="Close" data-sound="panel-close">
           <i data-icon="x" data-size="14"></i>
         </button>
       </div>
@@ -218,6 +218,7 @@
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
   <script src="shared/optics.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
 
@@ -310,17 +311,20 @@
       popEl.classList.remove('is-closing');
       applyAppsContrast();
       renderAppsOptics();
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen();
       requestAnimationFrame(() => requestAnimationFrame(() => popEl.classList.add('is-open')));
     };
 
     window.__junoAppsAnimateOut = function () {
       popEl.classList.remove('is-open');
       popEl.classList.add('is-closing');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelClose();
     };
 
     window.__junoSyncState = function (payload) {
       const st = (payload && payload.state) || {};
       appsState = Object.assign({}, appsState, st);
+      if (window.JunoSounds) window.JunoSounds.syncFromPayload(payload);
       if (payload && payload.optics) {
         appsOpticsPayload = payload.optics;
       }

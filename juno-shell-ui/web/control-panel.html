@@ -17,8 +17,8 @@
       flex-direction: column;
     }
 
-    /* Outer rounded frosted .panel-shell frame — ALWAYS intact across main, Focus, Settings & 10-theme switcher.
-     * Crisp 0.8px hairline border only (zero inset white rim glow, unclipped drop shadow inside transparent padding). */
+    /* Outer rounded frosted .panel-shell frame — restored Juno v2 Liquid Glass sliding panel animation
+     * (280ms cubic-bezier(0.22, 1, 0.36, 1) GPU transform + opacity, zero layout reflow, crisp 0.8px hairline). */
     #controlPanel {
       position: relative;
       width: 100%;
@@ -33,18 +33,18 @@
       box-shadow: var(--shadow);
       overflow: hidden;
       opacity: 0;
-      transform: translateX(22px) translateY(8px);
+      transform: translateX(36px);
       transition:
-        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 210ms cubic-bezier(0.22, 1, 0.36, 1);
+        transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     body.orient-top_center #controlPanel {
-      transform: translateY(-16px);
+      transform: translateY(-24px);
     }
 
     body.orient-central #controlPanel {
-      transform: translateY(16px) scale(0.975);
+      transform: translateY(18px) scale(0.965);
     }
 
     #controlPanel.is-open {
@@ -55,12 +55,12 @@
     #controlPanel.is-closing {
       opacity: 0;
       transition:
-        transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 170ms ease-out;
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms ease-out;
     }
 
     @keyframes cpViewIn {
-      from { opacity: 0; transform: translateY(8px); }
+      from { opacity: 0; transform: translateY(12px); }
       to   { opacity: 1; transform: translateY(0); }
     }
 
@@ -750,10 +750,10 @@
     }
     .focus-opt.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 
-    /* Inline Settings View (General | Panel | Themes | Boot | Studios) — Architectural 0.8px Hairline Lists */
+    /* Inline Settings View (General | Sound | Panel | Themes | Boot | Apps) — Architectural 0.8px Hairline Lists */
     .set-tabs {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(6, 1fr);
       gap: 2px;
       padding: 2.5px;
       border-radius: 10px;
@@ -765,10 +765,10 @@
     .set-tab {
       border: none;
       border-radius: 7px;
-      padding: 5px 4px;
+      padding: 5px 2px;
       background: transparent;
       color: var(--muted);
-      font-size: 10px;
+      font-size: 9.8px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
@@ -1468,18 +1468,290 @@
     .note-card:hover { border-color: var(--accent); }
     .note-title { font-size: 12.5px; font-weight: 600; }
     .note-body { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    /* Phase 6.7 Dynamic System Panels (Wi-Fi, Bluetooth & Devices, Power Wave UI, Local Share) */
+    .sys-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .sys-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sys-item {
+      border-radius: 13px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .sys-item.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .sys-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .sys-item-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+    .sys-item-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sys-item-meta {
+      font-size: 10px;
+      color: var(--muted);
+    }
+    .sys-item-acts {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .wifi-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 1.5px;
+      height: 12px;
+      width: 14px;
+      flex-shrink: 0;
+    }
+    .wifi-bars i {
+      display: block;
+      width: 2.5px;
+      border-radius: 1px;
+      background: var(--muted);
+      opacity: 0.28;
+    }
+    .wifi-bars i.on {
+      background: var(--accent-text);
+      opacity: 0.95;
+    }
+    .wifi-pw-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .wifi-pw-row input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 0.8px solid var(--border-strong);
+      background: rgba(0, 0, 0, 0.14);
+      color: var(--text);
+      font-size: 11.5px;
+      outline: none;
+    }
+    body.theme-sill .wifi-pw-row input {
+      background: rgba(255, 255, 255, 0.86);
+    }
+    .qr-card {
+      border-radius: 16px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      text-align: center;
+    }
+    .qr-frame {
+      padding: 10px;
+      border-radius: 12px;
+      background: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pw-reveal-box {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: rgba(0, 0, 0, 0.12);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11.5px;
+    }
+    body.theme-sill .pw-reveal-box {
+      background: rgba(255, 255, 255, 0.72);
+    }
+
+    /* Power Panel — Dynamic Dual-Layer Translucent Animated Liquid Wave Battery Tank */
+    .power-wave-tank {
+      position: relative;
+      height: 210px;
+      border-radius: 20px;
+      border: 0.8px solid var(--panel-hairline);
+      background: var(--glass-tile-bg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      isolation: isolate;
+      --wave-c1: var(--accent);
+      --wave-c2: var(--term-prompt);
+      --wave-level: 85%;
+    }
+    .power-wave-tank.state-charging {
+      --wave-c1: #2eb886;
+      --wave-c2: #6be0ad;
+      box-shadow: inset 0 0 28px rgba(46, 184, 134, 0.22);
+    }
+    .power-wave-tank.state-low {
+      --wave-c1: #d96b38;
+      --wave-c2: #f2a65a;
+      box-shadow: inset 0 0 26px rgba(217, 107, 56, 0.22);
+    }
+    .power-wave-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: var(--wave-level);
+      transition: height 480ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+      z-index: 1;
+    }
+    .power-wave-body {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 14px;
+      bottom: 0;
+      background: linear-gradient(180deg, color-mix(in srgb, var(--wave-c1) 34%, transparent) 0%, color-mix(in srgb, var(--wave-c1) 52%, transparent) 100%);
+    }
+    .power-wave-svg {
+      position: absolute;
+      left: 0;
+      top: -12px;
+      width: 200%;
+      height: 28px;
+      display: block;
+    }
+    .power-wave-svg.back {
+      opacity: 0.45;
+      animation: junoWaveScroll 11s linear infinite reverse;
+    }
+    .power-wave-svg.front {
+      opacity: 0.72;
+      animation: junoWaveScroll 7.5s linear infinite;
+    }
+    .power-wave-tank.state-charging .power-wave-svg.front {
+      animation-duration: 4.8s;
+    }
+    .power-wave-shimmer {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0;
+      background: linear-gradient(0deg, transparent 0%, rgba(107, 224, 173, 0.22) 50%, transparent 100%);
+    }
+    .power-wave-tank.state-charging .power-wave-shimmer {
+      opacity: 1;
+      animation: powerChargeRise 2.6s ease-in-out infinite;
+    }
+    @keyframes powerChargeRise {
+      0%   { transform: translateY(100%); opacity: 0; }
+      50%  { opacity: 0.85; }
+      100% { transform: translateY(-100%); opacity: 0; }
+    }
+    body.edition-celeron .power-wave-svg,
+    body.edition-celeron .power-wave-shimmer {
+      animation: none !important;
+    }
+    .power-wave-readout {
+      position: relative;
+      z-index: 3;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+    .power-wave-pct {
+      font-size: 42px;
+      font-weight: 300;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      color: var(--text);
+    }
+    .power-wave-meta {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+    .power-prof-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .power-prof-btn {
+      padding: 11px 6px;
+      border-radius: 13px;
+      border: 0.8px solid var(--border);
+      background: var(--glass-tile-bg);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 500;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+    .power-prof-btn:hover { border-color: var(--border-strong); background: var(--pane-hover); }
+    .power-prof-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body class="theme-sill orient-original">
   <aside id="controlPanel" class="panel-shell" role="dialog" aria-label="Juno Control Panel">
     <canvas class="refract-bg refract-hidden" id="cpOpticsCanvas" aria-hidden="true"></canvas>
+    <div class="juno-glass-sweep" id="cpGlassSweep" aria-hidden="true"></div>
     <div class="cp-top-bar">
       <div class="cp-eyebrow-wrap">
         <span id="cpTimerChip" class="cp-timer-chip" hidden></span>
         <span id="cpAlarmChip" class="cp-alarm-chip" hidden></span>
       </div>
       <div class="cp-head-icons">
-        <button type="button" class="icon-btn" id="btnCpSettings" title="Settings"><i data-icon="settings"></i></button>
+        <button type="button" class="icon-btn" id="btnCpShare" title="Local Share" data-sound="panel-open"><i data-icon="share"></i></button>
+        <button type="button" class="icon-btn" id="btnCpSettings" title="Settings" data-sound="panel-open"><i data-icon="settings"></i></button>
         <button type="button" class="icon-btn" id="btnCpShot" title="Screenshot"><i data-icon="crop"></i></button>
         <button type="button" class="icon-btn" id="btnCpLock" title="Lock Screen"><i data-icon="lock"></i></button>
         <button type="button" class="icon-btn" id="btnCpBoot" title="Replay boot"><i data-icon="power"></i></button>
@@ -1619,7 +1891,7 @@
     <!-- VIEW 2: Focus Sub-Panel -->
     <div class="cp-view" id="viewFocus">
       <div class="sub-head">
-        <button type="button" class="back-btn" id="btnFocusBack"><i data-icon="chevron-left"></i></button>
+        <button type="button" class="back-btn" id="btnFocusBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
         <span class="sub-title">Focus</span>
       </div>
       <button type="button" class="focus-opt" data-focus="Do Not Disturb"><i data-icon="moon"></i><span>Do Not Disturb</span></button>
@@ -1628,14 +1900,15 @@
       <button type="button" class="focus-opt" data-focus="Personal"><i data-icon="user"></i><span>Personal</span></button>
     </div>
 
-    <!-- VIEW 3: Inline Settings (General | Panel | Themes | Boot | Apps) -->
+    <!-- VIEW 3: Inline Settings (General | Sound | Panel | Themes | Boot | Apps) -->
     <div class="cp-view" id="viewSettings">
       <div class="sub-head">
-        <button type="button" class="back-btn" id="btnSetBack"><i data-icon="chevron-left"></i></button>
+        <button type="button" class="back-btn" id="btnSetBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
         <span class="sub-title">Settings</span>
       </div>
       <div class="set-tabs">
         <button type="button" class="set-tab active" data-stab="general">General</button>
+        <button type="button" class="set-tab" data-stab="sound">Sound</button>
         <button type="button" class="set-tab" data-stab="panel">Panel</button>
         <button type="button" class="set-tab" data-stab="themes">Themes</button>
         <button type="button" class="set-tab" data-stab="boot">Boot</button>
@@ -1653,11 +1926,65 @@
       <div class="set-scroll" id="takeoverList"></div>
     </div>
 
+    <!-- VIEW 5: Windows-11-Style Wi-Fi Panel (Scan, Connect, Properties, Local QR Share + Password) -->
+    <div class="cp-view" id="viewWifi">
+      <div class="sys-head-row">
+        <div class="sub-head">
+          <button type="button" class="back-btn" id="btnWifiBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
+          <span class="sub-title">Wi-Fi</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="icon-btn" id="btnWifiRefresh" title="Scan"><i data-icon="refresh"></i></button>
+          <button type="button" class="juno-switch on" id="swWifiMaster" role="switch" aria-checked="true" aria-label="Toggle Wi-Fi"></button>
+        </div>
+      </div>
+      <div class="set-scroll" id="wifiPanelBody"></div>
+    </div>
+
+    <!-- VIEW 6: Windows-11-Style Bluetooth & Devices Panel (BT + Audio / Input / Removable USB Safe Eject) -->
+    <div class="cp-view" id="viewBluetooth">
+      <div class="sys-head-row">
+        <div class="sub-head">
+          <button type="button" class="back-btn" id="btnBtBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
+          <span class="sub-title">Bluetooth &amp; Devices</span>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;">
+          <button type="button" class="icon-btn" id="btnBtScan" title="Scan"><i data-icon="refresh"></i></button>
+          <button type="button" class="juno-switch on" id="swBtMaster" role="switch" aria-checked="true" aria-label="Toggle Bluetooth"></button>
+        </div>
+      </div>
+      <div class="set-scroll" id="btPanelBody"></div>
+    </div>
+
+    <!-- VIEW 7: Power Panel — Dynamic Battery Wave UI -->
+    <div class="cp-view" id="viewPower">
+      <div class="sys-head-row">
+        <div class="sub-head">
+          <button type="button" class="back-btn" id="btnPowerBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
+          <span class="sub-title">Power</span>
+        </div>
+        <button type="button" class="icon-btn" id="btnPowerRefresh" title="Refresh"><i data-icon="refresh"></i></button>
+      </div>
+      <div class="set-scroll" id="powerPanelBody"></div>
+    </div>
+
+    <!-- VIEW 8: Local File Sharing Quick Panel (LAN QR Drop & Files) -->
+    <div class="cp-view" id="viewShare">
+      <div class="sys-head-row">
+        <div class="sub-head">
+          <button type="button" class="back-btn" id="btnShareBack" data-sound="panel-close"><i data-icon="chevron-left"></i></button>
+          <span class="sub-title">Local Share</span>
+        </div>
+        <button type="button" class="set-flat-btn" id="btnShareOpenFiles">Files</button>
+      </div>
+      <div class="set-scroll" id="sharePanelBody"></div>
+    </div>
+
     <!-- Instant In-DOM Liquid Glass Media Picker (Photos / GIFs / Videos / Slideshow Folders) -->
     <div id="mediaPickerModal" role="dialog" aria-modal="true" aria-label="Choose Media">
       <div class="mp-head">
         <span class="mp-title" id="mpTitle">Choose a photo</span>
-        <button type="button" class="set-flat-btn" id="btnMpCancel">Cancel</button>
+        <button type="button" class="set-flat-btn" id="btnMpCancel" data-sound="panel-close">Cancel</button>
       </div>
       <div class="mp-nav">
         <button type="button" class="set-outline-btn" id="btnMpUp" title="Parent folder"><i data-icon="chevron-left"></i><span>Up</span></button>
@@ -1676,6 +2003,8 @@
   <script src="shared/icons.js"></script>
   <script src="shared/optics.js"></script>
   <script src="shared/dropdown.js"></script>
+  <script src="shared/qr.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
 
@@ -1706,6 +2035,8 @@
       prismFringe: 68,
       causticRim: 80,
       glassBlur: 14,
+      uiSoundsEnabled: true,
+      uiSoundVolume: 75,
       bootEnabled: true,
       finalLandingTheme: 'sill',
       ownerDisplayName: '',
@@ -1736,6 +2067,60 @@
       slideshowCurrentName: '',
       slideshowUrl: '',
       activeImageUrl: ''
+    };
+
+    let appThemes = {
+      shell: 'follow',
+      terminal: 'follow',
+      files: 'follow',
+      monitor: 'follow',
+      devifer: 'follow'
+    };
+
+    let clockWidget = {
+      surface: 'transparent',
+      borderEnabled: false,
+      borderWidthPx: 0.8,
+      borderOpacity: 22,
+      borderRadiusPx: 18,
+      fontFamily: 'Inter',
+      orientation: 'horizontal',
+      scale: 100,
+      xPct: 50,
+      yPct: 34,
+      locked: true,
+      showDate: true,
+      showSeconds: false
+    };
+
+    let hwReqCounter = 1;
+    const hwPending = new Map();
+    function hwRequest(op, params) {
+      return new Promise((resolve) => {
+        const id = hwReqCounter++;
+        const t = setTimeout(() => {
+          hwPending.delete(id);
+          resolve({ ok: false, error: 'Timed out' });
+        }, 12000);
+        hwPending.set(id, (res) => {
+          clearTimeout(t);
+          resolve(res || { ok: false });
+        });
+        window.junoPostShell({ action: 'hwRequest', requestId: id, op, params: params || {} });
+      });
+    }
+    window.__junoHwResult = function (msg) {
+      if (!msg || !hwPending.has(msg.requestId)) return;
+      const fn = hwPending.get(msg.requestId);
+      hwPending.delete(msg.requestId);
+      fn(msg.result);
+    };
+
+    const sysPanels = {
+      wifi: { enabled: true, loading: false, networks: [], expandedSsid: '', autoconnect: true, showPw: false, shareData: null, shareOpen: false, sharePwVisible: false, propsData: null, propsSsid: '', statusMsg: '' },
+      bt: { powered: true, loading: false, availableAdapter: true, connected: [], paired: [], available: [], devices: { audio: [], input: [], usb: [] }, statusMsg: '' },
+      power: { percentage: 85, status: 'discharging', charging: false, low: false, hasBattery: true, timeRemainingLabel: '', powerWatts: null, profile: 'balanced' },
+      share: { active: false, url: '', dropDir: '' }
     };
 
     const ui = {
@@ -2130,13 +2515,24 @@
       void cpEl.offsetWidth;
     };
 
+    function triggerGlassSweep(direction) {
+      if (st.isCompact) return;
+      const el = document.getElementById('cpGlassSweep');
+      if (!el) return;
+      el.classList.remove('sweep-up', 'sweep-down');
+      void el.offsetWidth;
+      el.classList.add(direction === 'down' ? 'sweep-down' : 'sweep-up');
+    }
+
     window.__junoPanelAnimateIn = function () {
       applyOrientationClass(st.orientation);
       cpEl.classList.remove('is-closing', 'is-open');
       void cpEl.offsetWidth;
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen();
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           cpEl.classList.add('is-open');
+          triggerGlassSweep('up');
         });
       });
     };
@@ -2144,6 +2540,8 @@
     window.__junoPanelAnimateOut = function () {
       cpEl.classList.remove('is-open');
       cpEl.classList.add('is-closing');
+      triggerGlassSweep('down');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelClose();
     };
 
     window.__junoAlarmTriggered = function (alarm) {
@@ -2166,11 +2564,23 @@
     }
 
     function switchView(name) {
+      const prev = ui.view;
       ui.view = name;
-      ['viewMain', 'viewFocus', 'viewSettings', 'viewTakeover'].forEach((id) => {
-        document.getElementById(id).classList.toggle('active', id === `view${name[0].toUpperCase()}${name.slice(1)}`);
+      ['viewMain', 'viewFocus', 'viewSettings', 'viewTakeover', 'viewWifi', 'viewBluetooth', 'viewPower', 'viewShare'].forEach((id) => {
+        const expected = `view${name[0].toUpperCase()}${name.slice(1)}`;
+        const node = document.getElementById(id);
+        if (node) node.classList.toggle('active', id === expected);
       });
+      triggerGlassSweep(name === 'main' ? 'down' : 'up');
+      if (prev && prev !== name && window.JunoSounds) {
+        if (name === 'main') window.JunoSounds.playGlassPanelClose();
+        else window.JunoSounds.playGlassPanelOpen();
+      }
       if (name === 'settings') renderSettingsTab();
+      else if (name === 'wifi') loadAndRenderWifi(false);
+      else if (name === 'bluetooth') loadAndRenderBluetooth(false);
+      else if (name === 'power') loadAndRenderPower();
+      else if (name === 'share') loadAndRenderShare();
     }
 
     window.__junoPanelView = function (sub) {
@@ -2250,6 +2660,7 @@
       document.getElementById('btnMpSelectFolder').hidden = mediaPicker.mode !== 'folder';
       cpEl.classList.add('media-picker-open');
       mpModal.classList.add('open');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen();
       requestMediaDir(initialPath || '');
     }
 
@@ -2258,6 +2669,7 @@
       mediaPicker.open = false;
       mpModal.classList.remove('open');
       cpEl.classList.remove('media-picker-open');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelClose();
       return true;
     }
 
@@ -2418,6 +2830,8 @@
         prismFringe: st.prismFringe,
         causticRim: st.causticRim,
         glassBlur: st.glassBlur,
+        uiSoundsEnabled: st.uiSoundsEnabled,
+        uiSoundVolume: st.uiSoundVolume,
         ownerDisplayName: st.ownerDisplayName,
         finalLandingTheme: st.finalLandingTheme,
         slingshotTension: st.slingshotTension,
@@ -2440,7 +2854,9 @@
         updChk: ui.updateChecking,
         updLast: (ui.updateInfo && ui.updateInfo.lastChecked) || '',
         updSnap: (ui.updateInfo && ui.updateInfo.preUpdateSnapshot) || '',
-        updVer: (ui.updateInfo && ui.updateInfo.version) || ''
+        updVer: (ui.updateInfo && ui.updateInfo.version) || '',
+        appThemes: JSON.stringify(appThemes),
+        clockWidget: JSON.stringify(clockWidget)
       });
     }
 
@@ -2566,6 +2982,19 @@
 
       const setBat = document.getElementById('setBatStatus');
       if (setBat) setBat.textContent = `${pct}% · ${batLabel}`;
+
+      const slSysVol = document.getElementById('slSysVolSound');
+      const valSysVol = document.getElementById('valSysVolSound');
+      if (slSysVol && !ui.draggingSlider && document.activeElement !== slSysVol) {
+        slSysVol.value = String(ui.volume);
+        paintSliderFill(slSysVol);
+      }
+      if (valSysVol) valSysVol.textContent = `${ui.volume}%`;
+      const swMute = document.getElementById('swSysMute');
+      if (swMute) {
+        swMute.classList.toggle('on', Boolean(ui.muted));
+        swMute.setAttribute('aria-checked', String(Boolean(ui.muted)));
+      }
     }
 
     let gmBusySafetyTimer = 0;
@@ -2630,6 +3059,7 @@
         vlInp.addEventListener('input', (e) => {
           ui.volume = Number(e.target.value);
           ui.muted = ui.volume === 0;
+          if (window.JunoSounds) window.JunoSounds.configure({ systemVolume: ui.volume, systemMuted: ui.muted });
           paintSliderFill(e.target);
           window.junoPostShell({ action: 'systemAction', kind: 'volume', value: ui.volume });
         });
@@ -2975,6 +3405,129 @@
             }, 3500);
           });
         });
+      } else if (ui.settingsTab === 'sound') {
+        const uiOn = st.uiSoundsEnabled !== false;
+        const uiVol = Math.max(0, Math.min(100, Number(st.uiSoundVolume ?? 75)));
+        const silencedNote = ui.gameMode
+          ? 'Silenced · Game Mode'
+          : (ui.muted || ui.volume === 0)
+            ? 'Silenced · System muted'
+            : '';
+        el.innerHTML = `
+          <section class="set-section">
+            <div class="set-sec-head">UI Sounds</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">UI Sounds</span>
+                </div>
+                <button type="button" class="juno-switch ${uiOn ? 'on' : ''}" id="swUiSounds" role="switch" aria-checked="${uiOn}" aria-label="Toggle UI Sounds"></button>
+              </div>
+              <div class="set-row-item">
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Volume</span>
+                  <input type="range" class="juno-slider" id="slUiSoundVol" min="0" max="100" value="${uiVol}" aria-label="UI Sound Volume"${uiOn ? '' : ' disabled'} />
+                  <span class="opt-slider-val" id="valUiSoundVol">${uiVol}%</span>
+                </div>
+              </div>
+              ${silencedNote ? `
+              <div class="set-row-item" id="rowUiSoundStatus">
+                <div class="set-row-text">
+                  <span class="set-row-sub">${esc(silencedNote)}</span>
+                </div>
+              </div>` : ''}
+              <div class="set-action-bar cols-2" role="group" aria-label="Preview UI Sounds">
+                <button type="button" class="set-action-btn" id="btnTestBubble" data-no-sound${uiOn ? '' : ' disabled'}><i data-icon="volume-2"></i><span>Bubble Click</span></button>
+                <button type="button" class="set-action-btn" id="btnTestGlassShift" data-no-sound${uiOn ? '' : ' disabled'}><i data-icon="layers"></i><span>Glass Shift</span></button>
+              </div>
+            </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">System Audio</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Output</span>
+                  <input type="range" class="juno-slider" id="slSysVolSound" min="0" max="100" value="${ui.volume}" aria-label="System Volume" />
+                  <span class="opt-slider-val" id="valSysVolSound">${ui.volume}%</span>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">Mute</span>
+                </div>
+                <button type="button" class="juno-switch ${ui.muted ? 'on' : ''}" id="swSysMute" role="switch" aria-checked="${Boolean(ui.muted)}" aria-label="Mute System Audio"></button>
+              </div>
+            </div>
+          </section>
+        `;
+        window.junoRenderIcons(el);
+
+        const slUi = el.querySelector('#slUiSoundVol');
+        const valUi = el.querySelector('#valUiSoundVol');
+        const slSys = el.querySelector('#slSysVolSound');
+        const valSys = el.querySelector('#valSysVolSound');
+        paintSliderFill(slUi);
+        paintSliderFill(slSys);
+
+        el.querySelector('#swUiSounds').addEventListener('click', () => {
+          const nextOn = !(st.uiSoundsEnabled !== false);
+          st.uiSoundsEnabled = nextOn;
+          if (window.JunoSounds) {
+            window.JunoSounds.configure({ enabled: nextOn });
+            if (nextOn) window.JunoSounds.playBubbleClick({ force: true });
+          }
+          window.junoPostShell({ action: 'updateSettings', patch: { uiSoundsEnabled: nextOn } });
+          renderSettingsTab();
+        });
+
+        slUi.addEventListener('input', (e) => {
+          const v = Number(e.target.value);
+          st.uiSoundVolume = v;
+          if (valUi) valUi.textContent = `${v}%`;
+          paintSliderFill(e.target);
+          if (window.JunoSounds) window.JunoSounds.configure({ volume: v });
+        });
+        slUi.addEventListener('change', (e) => {
+          const v = Number(e.target.value);
+          st.uiSoundVolume = v;
+          if (window.JunoSounds) {
+            window.JunoSounds.configure({ volume: v });
+            window.JunoSounds.playBubbleClick({ force: true });
+          }
+          window.junoPostShell({ action: 'updateSettings', patch: { uiSoundVolume: v } });
+        });
+
+        const btnTestBubble = el.querySelector('#btnTestBubble');
+        if (btnTestBubble) {
+          btnTestBubble.addEventListener('click', () => {
+            if (window.JunoSounds) window.JunoSounds.playBubbleClick({ force: true });
+          });
+        }
+        const btnTestGlass = el.querySelector('#btnTestGlassShift');
+        if (btnTestGlass) {
+          btnTestGlass.addEventListener('click', () => {
+            if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen({ force: true });
+          });
+        }
+
+        slSys.addEventListener('input', (e) => {
+          ui.volume = Number(e.target.value);
+          ui.muted = ui.volume === 0;
+          if (valSys) valSys.textContent = `${ui.volume}%`;
+          paintSliderFill(e.target);
+          if (window.JunoSounds) window.JunoSounds.configure({ systemVolume: ui.volume, systemMuted: ui.muted });
+          window.junoPostShell({ action: 'systemAction', kind: 'volume', value: ui.volume });
+        });
+
+        el.querySelector('#swSysMute').addEventListener('click', () => {
+          ui.muted = !ui.muted;
+          if (window.JunoSounds) window.JunoSounds.configure({ systemMuted: ui.muted });
+          window.junoPostShell({ action: 'systemAction', kind: 'mute', value: ui.muted });
+          syncControlsUI();
+          renderSettingsTab();
+        });
       } else if (ui.settingsTab === 'panel') {
         const dockOpts = [['bottom', 'Bottom'], ['top', 'Top'], ['left', 'Left'], ['right', 'Right']];
         const optDisabled = st.isCompact || (!st.refractionEnabled && st.theme !== 'glass_dynamic');
@@ -3042,11 +3595,159 @@
               </div>
             </div>
           </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Desktop Clock</div>
+            <div class="set-group">
+              <div class="set-row-item">
+                <div class="set-row-text"><span class="set-row-title">Surface</span></div>
+                <div class="juno-seg" role="group" aria-label="Clock Surface">
+                  ${[['glass', 'Glass'], ['blur', 'Blur'], ['transparent', 'Clear']].map(([k, lbl]) => `<button type="button" class="juno-seg-opt ${clockWidget.surface === k ? 'active' : ''}" data-csurf="${k}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text"><span class="set-row-title">Orientation</span></div>
+                <div class="juno-seg" role="group" aria-label="Clock Orientation">
+                  ${[['horizontal', 'Horizontal'], ['vertical', 'Vertical']].map(([k, lbl]) => `<button type="button" class="juno-seg-opt ${clockWidget.orientation === k ? 'active' : ''}" data-corient="${k}">${lbl}</button>`).join('')}
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text"><span class="set-row-title">Font</span></div>
+                ${renderJunoDropdown({
+                  id: 'selClockFont',
+                  ariaLabel: 'Clock Font',
+                  value: clockWidget.fontFamily || 'Inter',
+                  options: [
+                    ['Inter', 'Inter'],
+                    ['JetBrains Mono', 'JetBrains Mono'],
+                    ['Space Grotesk', 'Space Grotesk'],
+                    ['Noto Serif', 'Noto Serif'],
+                    ['Ubuntu', 'Ubuntu'],
+                    ['Cantarell', 'Cantarell'],
+                    ['DejaVu Sans', 'DejaVu Sans']
+                  ]
+                })}
+              </div>
+              <div class="set-row-item stack">
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Scale</span>
+                  <input type="range" class="juno-slider" id="slClockScale" min="60" max="170" value="${clockWidget.scale || 100}" />
+                  <span class="opt-slider-val" id="valClockScale">${clockWidget.scale || 100}%</span>
+                </div>
+              </div>
+              <div class="set-row-item">
+                <div class="set-row-text"><span class="set-row-title">Border</span></div>
+                <button type="button" class="juno-switch ${clockWidget.borderEnabled ? 'on' : ''}" id="swClockBorder" role="switch" aria-checked="${Boolean(clockWidget.borderEnabled)}" aria-label="Toggle Clock Border"></button>
+              </div>
+              ${clockWidget.borderEnabled ? `
+              <div class="set-row-item stack">
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Width</span>
+                  <input type="range" class="juno-slider" id="slClockBw" min="5" max="30" value="${Math.round((clockWidget.borderWidthPx || 0.8) * 10)}" />
+                  <span class="opt-slider-val" id="valClockBw">${Number(clockWidget.borderWidthPx || 0.8).toFixed(1)}px</span>
+                </div>
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Opacity</span>
+                  <input type="range" class="juno-slider" id="slClockBop" min="0" max="100" value="${clockWidget.borderOpacity || 22}" />
+                  <span class="opt-slider-val" id="valClockBop">${clockWidget.borderOpacity || 22}%</span>
+                </div>
+                <div class="opt-slider-row">
+                  <span class="opt-slider-lbl">Radius</span>
+                  <input type="range" class="juno-slider" id="slClockRad" min="0" max="36" value="${clockWidget.borderRadiusPx || 18}" />
+                  <span class="opt-slider-val" id="valClockRad">${clockWidget.borderRadiusPx || 18}px</span>
+                </div>
+              </div>` : ''}
+              <div class="set-row-item">
+                <div class="set-row-text"><span class="set-row-title">Lock placement</span></div>
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  <button type="button" class="set-outline-btn" id="btnClockMove"><i data-icon="move"></i><span>Move</span></button>
+                  <button type="button" class="juno-switch ${clockWidget.locked ? 'on' : ''}" id="swClockLock" role="switch" aria-checked="${Boolean(clockWidget.locked)}" aria-label="Lock Clock Placement"></button>
+                </span>
+              </div>
+            </div>
+          </section>
         `;
         window.junoRenderIcons(el);
         bindJunoDropdown(el, 'selOrient', (val) => {
           window.junoPostShell({ action: 'updateSettings', patch: { orientation: val } });
         });
+        bindJunoDropdown(el, 'selClockFont', (val) => {
+          clockWidget.fontFamily = val;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { fontFamily: val } });
+        });
+        el.querySelectorAll('[data-csurf]').forEach((b) => b.addEventListener('click', () => {
+          clockWidget.surface = b.dataset.csurf;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { surface: b.dataset.csurf } });
+        }));
+        el.querySelectorAll('[data-corient]').forEach((b) => b.addEventListener('click', () => {
+          clockWidget.orientation = b.dataset.corient;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { orientation: b.dataset.corient } });
+        }));
+        const swClkB = el.querySelector('#swClockBorder');
+        if (swClkB) swClkB.addEventListener('click', () => {
+          clockWidget.borderEnabled = !clockWidget.borderEnabled;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { borderEnabled: clockWidget.borderEnabled } });
+          renderSettingsTab();
+        });
+        const swClkL = el.querySelector('#swClockLock');
+        if (swClkL) swClkL.addEventListener('click', () => {
+          clockWidget.locked = !clockWidget.locked;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { locked: clockWidget.locked } });
+        });
+        const btnClkMv = el.querySelector('#btnClockMove');
+        if (btnClkMv) btnClkMv.addEventListener('click', () => {
+          clockWidget.locked = false;
+          window.junoPostShell({ action: 'updateClockWidget', patch: { locked: false } });
+          window.junoPostShell({ action: 'setClockEditMode', enabled: true });
+        });
+        const slScale = el.querySelector('#slClockScale');
+        if (slScale) {
+          paintSliderFill(slScale);
+          slScale.addEventListener('input', (e) => {
+            const v = Number(e.target.value);
+            paintSliderFill(slScale);
+            const lbl = el.querySelector('#valClockScale');
+            if (lbl) lbl.textContent = `${v}%`;
+            clockWidget.scale = v;
+            window.junoPostShell({ action: 'updateClockWidget', patch: { scale: v } });
+          });
+        }
+        const slBw = el.querySelector('#slClockBw');
+        if (slBw) {
+          paintSliderFill(slBw);
+          slBw.addEventListener('input', (e) => {
+            const v = Math.round(Number(e.target.value)) / 10;
+            paintSliderFill(slBw);
+            const lbl = el.querySelector('#valClockBw');
+            if (lbl) lbl.textContent = `${v.toFixed(1)}px`;
+            clockWidget.borderWidthPx = v;
+            window.junoPostShell({ action: 'updateClockWidget', patch: { borderWidthPx: v } });
+          });
+        }
+        const slBop = el.querySelector('#slClockBop');
+        if (slBop) {
+          paintSliderFill(slBop);
+          slBop.addEventListener('input', (e) => {
+            const v = Number(e.target.value);
+            paintSliderFill(slBop);
+            const lbl = el.querySelector('#valClockBop');
+            if (lbl) lbl.textContent = `${v}%`;
+            clockWidget.borderOpacity = v;
+            window.junoPostShell({ action: 'updateClockWidget', patch: { borderOpacity: v } });
+          });
+        }
+        const slRad = el.querySelector('#slClockRad');
+        if (slRad) {
+          paintSliderFill(slRad);
+          slRad.addEventListener('input', (e) => {
+            const v = Number(e.target.value);
+            paintSliderFill(slRad);
+            const lbl = el.querySelector('#valClockRad');
+            if (lbl) lbl.textContent = `${v}px`;
+            clockWidget.borderRadiusPx = v;
+            window.junoPostShell({ action: 'updateClockWidget', patch: { borderRadiusPx: v } });
+          });
+        }
         el.querySelectorAll('[data-dock]').forEach((b) => b.addEventListener('click', () => {
           window.junoPostShell({ action: 'updateSettings', patch: { dockEdge: b.dataset.dock } });
         }));
@@ -3275,8 +3976,40 @@
                 }).join('')}
               </div>
             </div>
+          </section>
+
+          <section class="set-section">
+            <div class="set-sec-head">Per-App Themes</div>
+            <div class="set-group">
+              ${[
+                ['shell', 'Desktop Shell'],
+                ['terminal', 'Terminal'],
+                ['files', 'Files'],
+                ['monitor', 'Task Manager'],
+                ['devifer', 'Devifer']
+              ].map(([appKey, appLabel]) => `
+                <div class="set-row-item">
+                  <div class="set-row-text"><span class="set-row-title">${appLabel}</span></div>
+                  ${renderJunoDropdown({
+                    id: `selAppTheme_${appKey}`,
+                    ariaLabel: `${appLabel} Theme`,
+                    value: appThemes[appKey] || 'follow',
+                    options: [
+                      ['follow', 'Follow System'],
+                      ...window.JUNO_THEME_ORDER.map((k) => [k, window.JUNO_THEMES[k].name])
+                    ]
+                  })}
+                </div>`).join('')}
+            </div>
           </section>`;
         window.junoRenderIcons(el);
+
+        ['shell', 'terminal', 'files', 'monitor', 'devifer'].forEach((appKey) => {
+          bindJunoDropdown(el, `selAppTheme_${appKey}`, (val) => {
+            appThemes[appKey] = val;
+            window.junoPostShell({ action: 'updateAppThemes', patch: { [appKey]: val } });
+          });
+        });
 
         bindJunoDropdown(el, 'selBgMode', (val) => {
           bg.mode = val;
@@ -3494,9 +4227,13 @@
     window.__junoSyncState = function (payload) {
       const next = (payload && payload.state) || {};
       const nextBg = (payload && payload.background) || null;
+      const nextAppThemes = (payload && payload.appThemes) || null;
+      const nextClockWidget = (payload && payload.clockWidget) || null;
       const tel = (payload && payload.telemetry) || {};
       st = Object.assign({}, st, next);
       if (nextBg) bg = Object.assign({}, bg, nextBg);
+      if (nextAppThemes) appThemes = Object.assign({}, appThemes, nextAppThemes);
+      if (nextClockWidget) clockWidget = Object.assign({}, clockWidget, nextClockWidget);
       if (typeof tel.batteryPct === 'number') ui.batteryPct = tel.batteryPct;
       if (typeof tel.charging === 'boolean') ui.charging = tel.charging;
       if (typeof tel.hasBattery === 'boolean') ui.hasBattery = tel.hasBattery;
@@ -3518,6 +4255,7 @@
         ui.updateChecking = payload.updateChecking;
       }
       if (payload && Array.isArray(payload.alarms)) ui.alarms = payload.alarms;
+      if (window.JunoSounds) window.JunoSounds.syncFromPayload(payload);
 
       const nextSettingsSig = computeSettingsSig();
       const nextAlarmsSig = JSON.stringify(ui.alarms);
@@ -3588,6 +4326,9 @@
     window.addEventListener('blur', () => { ui.draggingSlider = false; });
 
     // Header actions
+    document.getElementById('btnCpShare').addEventListener('click', () => {
+      switchView(ui.view === 'share' ? 'main' : 'share');
+    });
     document.getElementById('btnCpSettings').addEventListener('click', () => {
       switchView(ui.view === 'settings' ? 'main' : 'settings');
     });
@@ -3615,25 +4356,458 @@
       hideAlertBanner();
     });
 
-    // Quick connectivity pill + Celeron tiles
-    document.getElementById('gBtnWifi').addEventListener('click', () => {
-      ui.wifi = !ui.wifi;
-      window.junoPostShell({ action: 'systemAction', kind: 'wifi', value: ui.wifi });
-      syncControlsUI();
+    // Phase 6.7 Dynamic System Panels: Wi-Fi, Bluetooth & Devices, Power Wave UI, Local Share
+    function renderWifiBarsHtml(sig) {
+      const s = Number(sig || 0);
+      const lvl = s >= 75 ? 4 : (s >= 50 ? 3 : (s >= 25 ? 2 : 1));
+      const hts = [4, 7, 10, 12];
+      return `<span class="wifi-bars" aria-hidden="true">${hts.map((h, i) => `<i class="${i < lvl ? 'on' : ''}" style="height:${h}px;"></i>`).join('')}</span>`;
+    }
+
+    async function loadAndRenderWifi(rescan) {
+      sysPanels.wifi.loading = true;
+      renderWifiPanel();
+      const res = await hwRequest('wifiScan', { rescan: Boolean(rescan) });
+      sysPanels.wifi.loading = false;
+      if (res && typeof res.enabled === 'boolean') {
+        sysPanels.wifi.enabled = res.enabled;
+        ui.wifi = res.enabled;
+      }
+      if (res && Array.isArray(res.networks)) {
+        sysPanels.wifi.networks = res.networks;
+      }
+      renderWifiPanel();
+    }
+
+    function renderWifiPanel() {
+      const body = document.getElementById('wifiPanelBody');
+      const sw = document.getElementById('swWifiMaster');
+      if (sw) {
+        sw.classList.toggle('on', Boolean(sysPanels.wifi.enabled));
+        sw.setAttribute('aria-checked', String(Boolean(sysPanels.wifi.enabled)));
+      }
+      if (!body) return;
+      const w = sysPanels.wifi;
+      if (!w.enabled) {
+        body.innerHTML = '<div class="set-sub" style="padding:18px 6px;text-align:center;">Wi-Fi is off</div>';
+        return;
+      }
+      let html = '';
+      if (w.statusMsg) {
+        html += `<div class="set-sub" style="padding:2px 4px;color:var(--accent-text);">${esc(w.statusMsg)}</div>`;
+      }
+      if (w.shareOpen && w.shareData && w.shareData.ok) {
+        const isLight = document.body.classList.contains('theme-sill');
+        const qrSvg = window.junoRenderQrSvg(w.shareData.wifiQrPayload || '', {
+          size: 146,
+          fg: isLight ? '#102033' : '#0b0e1e',
+          bg: '#ffffff'
+        });
+        const pwVal = w.shareData.password || '(Open network)';
+        const shownPw = w.sharePwVisible ? pwVal : '••••••••••••';
+        html += `
+          <div class="qr-card">
+            <div style="display:flex;width:100%;align-items:center;justify-content:space-between;">
+              <span class="set-row-title">${esc(w.shareData.ssid)}</span>
+              <button type="button" class="set-flat-btn" id="btnCloseWifiShare">Close</button>
+            </div>
+            <div class="qr-frame">${qrSvg}</div>
+            <div class="pw-reveal-box">
+              <span>${esc(shownPw)}</span>
+              <button type="button" class="icon-btn" id="btnRevealWifiPw" title="${w.sharePwVisible ? 'Hide' : 'Reveal'}"><i data-icon="${w.sharePwVisible ? 'eye-off' : 'eye'}"></i></button>
+            </div>
+          </div>`;
+      }
+      if (w.propsData && w.propsSsid) {
+        const p = w.propsData;
+        html += `
+          <section class="set-section">
+            <div class="set-sec-head">${esc(w.propsSsid)}</div>
+            <div class="set-group">
+              <div class="set-row-item"><span class="set-row-title">IPv4</span><span class="set-row-sub">${esc(p.ip4 || '—')}</span></div>
+              <div class="set-row-item"><span class="set-row-title">Band / Speed</span><span class="set-row-sub">${esc([p.band, p.speed].filter(Boolean).join(' · ') || '—')}</span></div>
+              <div class="set-row-item"><span class="set-row-title">MAC</span><span class="set-row-sub">${esc(p.mac || '—')}</span></div>
+              <div class="set-row-item"><span class="set-row-title">Security</span><span class="set-row-sub">${esc(p.security || '—')}</span></div>
+            </div>
+          </section>`;
+      }
+      if (w.loading && !w.networks.length) {
+        html += '<div class="set-sub" style="padding:14px 6px;text-align:center;">Scanning…</div>';
+      } else if (!w.networks.length) {
+        html += '<div class="set-sub" style="padding:14px 6px;text-align:center;">No networks found</div>';
+      } else {
+        html += '<div class="sys-list">' + w.networks.map((net) => {
+          const isExp = w.expandedSsid === net.ssid;
+          const meta = net.active ? 'Connected' : (net.saved ? 'Saved' : net.security);
+          let extra = '';
+          if (isExp) {
+            if (net.active) {
+              extra = `
+                <div class="set-action-bar cols-2" style="grid-template-columns:repeat(3,1fr);">
+                  <button type="button" class="set-action-btn" data-wshare="${esc(net.ssid)}"><i data-icon="qr"></i><span>Share</span></button>
+                  <button type="button" class="set-action-btn" data-wprops="${esc(net.ssid)}"><i data-icon="sliders"></i><span>Info</span></button>
+                  <button type="button" class="set-action-btn" data-wdisc="${esc(net.ssid)}"><i data-icon="x"></i><span>Disconnect</span></button>
+                </div>`;
+            } else {
+              extra = `
+                ${net.secured && !net.saved ? `
+                <div class="wifi-pw-row">
+                  <input type="${w.showPw ? 'text' : 'password'}" id="inpWifiPass" placeholder="Password" autocomplete="off" />
+                  <button type="button" class="icon-btn" id="btnToggleWifiPw" title="Show/Hide"><i data-icon="${w.showPw ? 'eye-off' : 'eye'}"></i></button>
+                </div>` : ''}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:10.5px;color:var(--muted);cursor:pointer;">
+                    <input type="checkbox" id="chkWifiAuto" ${w.autoconnect ? 'checked' : ''} />
+                    <span>Connect automatically</span>
+                  </label>
+                  <span class="sys-item-acts">
+                    ${net.saved ? `<button type="button" class="set-flat-btn" data-wforget="${esc(net.ssid)}">Forget</button>` : ''}
+                    <button type="button" class="pill-btn primary" data-wconn="${esc(net.ssid)}">Connect</button>
+                  </span>
+                </div>`;
+            }
+          }
+          return `
+            <div class="sys-item ${net.active ? 'active' : ''}" data-wrow="${esc(net.ssid)}">
+              <div class="sys-item-top" style="cursor:pointer;">
+                <div class="sys-item-left">
+                  ${renderWifiBarsHtml(net.signal)}
+                  <div style="min-width:0;">
+                    <div class="sys-item-name">${esc(net.ssid)}</div>
+                    <div class="sys-item-meta">${esc(meta)}${net.band ? ' · ' + esc(net.band) : ''}</div>
+                  </div>
+                </div>
+                <span class="sys-item-acts">
+                  ${net.secured ? '<i data-icon="lock" data-size="12"></i>' : ''}
+                  ${net.active ? `<button type="button" class="icon-btn" data-wshare="${esc(net.ssid)}" title="Share Wi-Fi"><i data-icon="qr" data-size="13"></i></button>` : ''}
+                </span>
+              </div>
+              ${extra}
+            </div>`;
+        }).join('') + '</div>';
+      }
+      body.innerHTML = html;
+      window.junoRenderIcons(body);
+
+      const closeSh = body.querySelector('#btnCloseWifiShare');
+      if (closeSh) closeSh.addEventListener('click', () => { w.shareOpen = false; renderWifiPanel(); });
+      const revPw = body.querySelector('#btnRevealWifiPw');
+      if (revPw) revPw.addEventListener('click', () => { w.sharePwVisible = !w.sharePwVisible; renderWifiPanel(); });
+
+      body.querySelectorAll('[data-wrow] .sys-item-top').forEach((top) => {
+        top.addEventListener('click', (ev) => {
+          if (ev.target.closest('[data-wshare]')) return;
+          const ssid = top.parentElement.dataset.wrow;
+          w.expandedSsid = (w.expandedSsid === ssid) ? '' : ssid;
+          w.propsSsid = '';
+          w.statusMsg = '';
+          renderWifiPanel();
+        });
+      });
+      const togPw = body.querySelector('#btnToggleWifiPw');
+      if (togPw) togPw.addEventListener('click', () => { w.showPw = !w.showPw; renderWifiPanel(); });
+      const chkAuto = body.querySelector('#chkWifiAuto');
+      if (chkAuto) chkAuto.addEventListener('change', (e) => { w.autoconnect = Boolean(e.target.checked); });
+
+      body.querySelectorAll('[data-wconn]').forEach((b) => b.addEventListener('click', async () => {
+        const inp = body.querySelector('#inpWifiPass');
+        const pw = inp ? inp.value : '';
+        w.statusMsg = `Connecting to ${b.dataset.wconn}…`;
+        renderWifiPanel();
+        const res = await hwRequest('wifiConnect', { ssid: b.dataset.wconn, password: pw, autoconnect: w.autoconnect });
+        w.statusMsg = res && res.ok ? `Connected to ${b.dataset.wconn}` : ((res && (res.message || res.error)) || 'Connection failed');
+        loadAndRenderWifi(false);
+      }));
+      body.querySelectorAll('[data-wdisc]').forEach((b) => b.addEventListener('click', async () => {
+        await hwRequest('wifiDisconnect', {});
+        w.shareOpen = false;
+        loadAndRenderWifi(false);
+      }));
+      body.querySelectorAll('[data-wforget]').forEach((b) => b.addEventListener('click', async () => {
+        await hwRequest('wifiForget', { ssid: b.dataset.wforget });
+        w.expandedSsid = '';
+        loadAndRenderWifi(false);
+      }));
+      body.querySelectorAll('[data-wprops]').forEach((b) => b.addEventListener('click', async () => {
+        w.propsSsid = b.dataset.wprops;
+        w.propsData = await hwRequest('wifiProperties', { ssid: b.dataset.wprops });
+        renderWifiPanel();
+      }));
+      body.querySelectorAll('[data-wshare]').forEach((b) => b.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        w.shareData = await hwRequest('wifiShare', {});
+        w.shareOpen = Boolean(w.shareData && w.shareData.ok);
+        w.sharePwVisible = false;
+        if (!w.shareOpen) w.statusMsg = (w.shareData && w.shareData.error) || 'Unable to load Wi-Fi credentials';
+        renderWifiPanel();
+      }));
+    }
+
+    async function loadAndRenderBluetooth(doScan) {
+      sysPanels.bt.loading = true;
+      renderBluetoothPanel();
+      const [btRes, devRes] = await Promise.all([
+        doScan ? hwRequest('btScan', { seconds: 5 }) : hwRequest('btStatus', {}),
+        hwRequest('devicesList', {})
+      ]);
+      sysPanels.bt.loading = false;
+      if (btRes && btRes.ok) {
+        sysPanels.bt.availableAdapter = Boolean(btRes.availableAdapter);
+        sysPanels.bt.powered = Boolean(btRes.powered);
+        sysPanels.bt.connected = btRes.connected || [];
+        sysPanels.bt.paired = btRes.paired || [];
+        sysPanels.bt.available = btRes.available || [];
+        ui.bt = sysPanels.bt.powered;
+      }
+      if (devRes && devRes.ok) {
+        sysPanels.bt.devices = {
+          audio: devRes.audio || [],
+          input: devRes.input || [],
+          usb: devRes.usb || []
+        };
+      }
+      renderBluetoothPanel();
+    }
+
+    function btDeviceIcon(iconHint) {
+      const s = String(iconHint || '').toLowerCase();
+      if (s.includes('audio') || s.includes('head')) return 'headphones';
+      if (s.includes('input') || s.includes('mouse') || s.includes('keyboard')) return 'monitor';
+      return 'bluetooth';
+    }
+
+    function renderBluetoothPanel() {
+      const body = document.getElementById('btPanelBody');
+      const sw = document.getElementById('swBtMaster');
+      const b = sysPanels.bt;
+      if (sw) {
+        sw.classList.toggle('on', Boolean(b.powered));
+        sw.setAttribute('aria-checked', String(Boolean(b.powered)));
+      }
+      if (!body) return;
+      const renderBtGroup = (title, list, mode) => {
+        if (!list.length) return '';
+        return `
+          <section class="set-section">
+            <div class="set-sec-head">${title}</div>
+            <div class="sys-list">${list.map((d) => `
+              <div class="sys-item ${d.connected ? 'active' : ''}">
+                <div class="sys-item-top">
+                  <div class="sys-item-left">
+                    <i data-icon="${btDeviceIcon(d.icon)}" data-size="14"></i>
+                    <div style="min-width:0;">
+                      <div class="sys-item-name">${esc(d.name)}</div>
+                      <div class="sys-item-meta">${d.batteryPct != null ? `${d.batteryPct}%` : esc(d.mac)}</div>
+                    </div>
+                  </div>
+                  <span class="sys-item-acts">
+                    ${mode === 'connected' ? `<button type="button" class="set-flat-btn" data-btact="disconnect" data-mac="${esc(d.mac)}">Disconnect</button>` : ''}
+                    ${mode === 'paired' ? `<button type="button" class="pill-btn primary" data-btact="connect" data-mac="${esc(d.mac)}">Connect</button><button type="button" class="set-flat-btn" data-btact="remove" data-mac="${esc(d.mac)}">×</button>` : ''}
+                    ${mode === 'available' ? `<button type="button" class="pill-btn primary" data-btact="pair" data-mac="${esc(d.mac)}">Pair</button>` : ''}
+                  </span>
+                </div>
+                ${mode === 'connected' && btDeviceIcon(d.icon) === 'headphones' ? `
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span class="set-row-sub">Audio Profile</span>
+                  <div class="juno-seg">
+                    <button type="button" class="juno-seg-opt" data-btprof="a2dp-sink" data-mac="${esc(d.mac)}">A2DP</button>
+                    <button type="button" class="juno-seg-opt" data-btprof="headset-head-unit" data-mac="${esc(d.mac)}">Hands-Free</button>
+                  </div>
+                </div>` : ''}
+              </div>`).join('')}</div>
+          </section>`;
+      };
+
+      const usbList = b.devices.usb || [];
+      const audioList = b.devices.audio || [];
+      const inputList = b.devices.input || [];
+      body.innerHTML = `
+        ${b.statusMsg ? `<div class="set-sub" style="padding:2px 4px;color:var(--accent-text);">${esc(b.statusMsg)}</div>` : ''}
+        ${!b.availableAdapter ? '<div class="set-sub" style="padding:6px 4px;">No Bluetooth adapter detected</div>' : ''}
+        ${renderBtGroup('Connected', b.connected, 'connected')}
+        ${renderBtGroup('Paired', b.paired, 'paired')}
+        ${renderBtGroup('Available', b.available, 'available')}
+        <section class="set-section">
+          <div class="set-sec-head">Removable Drives</div>
+          <div class="set-group">
+            ${usbList.length ? usbList.map((u) => `
+              <div class="set-row-item">
+                <div class="set-row-text">
+                  <span class="set-row-title">${esc(u.name || u.device)}</span>
+                  <span class="set-row-sub">${esc([u.size, u.fstype].filter(Boolean).join(' · '))}</span>
+                </div>
+                <button type="button" class="set-outline-btn" data-usbeject="${esc(u.device)}"><i data-icon="eject"></i><span>Eject</span></button>
+              </div>`).join('') : '<div class="set-row-item"><span class="set-row-sub">No removable USB drives</span></div>'}
+          </div>
+        </section>
+        <section class="set-section">
+          <div class="set-sec-head">Audio &amp; Input</div>
+          <div class="set-group">
+            ${audioList.slice(0, 3).map((a) => `<div class="set-row-item"><span class="set-row-title">${esc(a.name)}</span><span class="set-row-sub">${esc(a.state)}</span></div>`).join('')}
+            ${inputList.slice(0, 4).map((inp) => `<div class="set-row-item"><span class="set-row-title">${esc(inp.name)}</span><span class="set-row-sub">${esc(inp.kind)}</span></div>`).join('')}
+          </div>
+        </section>`;
+      window.junoRenderIcons(body);
+
+      body.querySelectorAll('[data-btact]').forEach((btn) => btn.addEventListener('click', async () => {
+        b.statusMsg = `${btn.dataset.btact}…`;
+        renderBluetoothPanel();
+        const res = await hwRequest('btDevice', { mac: btn.dataset.mac, deviceAction: btn.dataset.btact });
+        b.statusMsg = res && res.ok ? 'Updated' : ((res && (res.message || res.error)) || 'Failed');
+        loadAndRenderBluetooth(false);
+      }));
+      body.querySelectorAll('[data-btprof]').forEach((btn) => btn.addEventListener('click', async () => {
+        const res = await hwRequest('btAudioProfile', { mac: btn.dataset.mac, profile: btn.dataset.btprof });
+        b.statusMsg = res && res.ok ? `Profile: ${btn.dataset.btprof}` : ((res && (res.message || res.error)) || 'Profile switch failed');
+        renderBluetoothPanel();
+      }));
+      body.querySelectorAll('[data-usbeject]').forEach((btn) => btn.addEventListener('click', async () => {
+        const res = await hwRequest('ejectUsb', { device: btn.dataset.usbeject });
+        b.statusMsg = (res && (res.message || res.error)) || 'Eject requested';
+        loadAndRenderBluetooth(false);
+      }));
+    }
+
+    async function loadAndRenderPower() {
+      const res = await hwRequest('powerStatus', {});
+      if (res && res.ok) {
+        sysPanels.power = Object.assign({}, sysPanels.power, res);
+        if (typeof res.percentage === 'number') ui.batteryPct = res.percentage;
+        if (typeof res.charging === 'boolean') ui.charging = res.charging;
+        if (typeof res.hasBattery === 'boolean') ui.hasBattery = res.hasBattery;
+        if (res.profile) st.powerMode = res.profile;
+        patchLiveNodes();
+      }
+      renderPowerWavePanel();
+    }
+
+    function renderPowerWavePanel() {
+      const body = document.getElementById('powerPanelBody');
+      if (!body) return;
+      const p = sysPanels.power;
+      const pct = Math.max(0, Math.min(100, Number(p.percentage != null ? p.percentage : ui.batteryPct)));
+      const isCharging = Boolean(p.charging || ui.charging);
+      const isLow = Boolean(!isCharging && (p.low || (p.hasBattery && pct <= 20)));
+      const stateCls = isCharging ? 'state-charging' : (isLow ? 'state-low' : 'state-normal');
+      const statusTxt = isCharging
+        ? (p.timeRemainingLabel ? `Charging · ${p.timeRemainingLabel}` : 'Charging')
+        : (!p.hasBattery ? 'AC Power' : (p.timeRemainingLabel ? `${p.timeRemainingLabel} left` : (isLow ? 'Low Battery' : 'On Battery')));
+      const curProf = p.profile || st.powerMode || 'balanced';
+
+      body.innerHTML = `
+        <div class="power-wave-tank ${stateCls}" id="powerWaveTank" style="--wave-level:${pct}%;">
+          <div class="power-wave-fill">
+            <svg class="power-wave-svg back" viewBox="0 0 800 32" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,16 C100,4 300,28 400,16 C500,4 700,28 800,16 L800,32 L0,32 Z" fill="var(--wave-c2)" />
+            </svg>
+            <svg class="power-wave-svg front" viewBox="0 0 800 32" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,18 C100,28 300,6 400,18 C500,28 700,6 800,18 L800,32 L0,32 Z" fill="var(--wave-c1)" />
+            </svg>
+            <div class="power-wave-body"></div>
+          </div>
+          <div class="power-wave-shimmer" aria-hidden="true"></div>
+          <div class="power-wave-readout">
+            <div class="power-wave-pct">${pct}%</div>
+            <div class="power-wave-meta">${esc(statusTxt)}${p.powerWatts ? ` · ${p.powerWatts}W` : ''}</div>
+          </div>
+        </div>
+
+        <div class="power-prof-grid" role="group" aria-label="Power Profile">
+          <button type="button" class="power-prof-btn ${curProf === 'power_saver' ? 'active' : ''}" data-pprof="power_saver">
+            <i data-icon="moon" data-size="16"></i>
+            <span>Power Saver</span>
+          </button>
+          <button type="button" class="power-prof-btn ${curProf === 'balanced' ? 'active' : ''}" data-pprof="balanced">
+            <i data-icon="gauge" data-size="16"></i>
+            <span>Balanced</span>
+          </button>
+          <button type="button" class="power-prof-btn ${curProf === 'performance' ? 'active' : ''}" data-pprof="performance">
+            <i data-icon="zap" data-size="16"></i>
+            <span>Performance</span>
+          </button>
+        </div>`;
+      window.junoRenderIcons(body);
+      body.querySelectorAll('[data-pprof]').forEach((btn) => btn.addEventListener('click', async () => {
+        const nextProf = btn.dataset.pprof;
+        sysPanels.power.profile = nextProf;
+        st.powerMode = nextProf;
+        renderPowerWavePanel();
+        await hwRequest('powerProfile', { profile: nextProf });
+        window.junoPostShell({ action: 'updateSettings', patch: { powerMode: nextProf } });
+      }));
+    }
+
+    async function loadAndRenderShare() {
+      const res = await hwRequest('shareStatus', {});
+      if (res && res.ok) sysPanels.share = res;
+      renderSharePanel();
+    }
+
+    function renderSharePanel() {
+      const body = document.getElementById('sharePanelBody');
+      if (!body) return;
+      const sh = sysPanels.share || {};
+      const isLight = document.body.classList.contains('theme-sill');
+      body.innerHTML = `
+        <div class="qr-card">
+          ${sh.active && sh.url
+            ? `<div class="qr-frame">${window.junoRenderQrSvg(sh.url, { size: 152, fg: isLight ? '#102033' : '#0b0e1e', bg: '#ffffff' })}</div>
+               <div class="set-row-sub" style="font-family:'JetBrains Mono',monospace;word-break:break-all;">${esc(sh.url)}</div>`
+            : `<i data-icon="share" data-size="32" style="color:var(--accent-text);margin:14px 0;"></i>`}
+          <button type="button" class="pill-btn primary" id="btnCpLanShare" style="width:100%;padding:8px 12px;">
+            ${sh.active ? 'Stop LAN Drop' : 'Start LAN Drop'}
+          </button>
+        </div>`;
+      window.junoRenderIcons(body);
+      const btn = body.querySelector('#btnCpLanShare');
+      if (btn) btn.addEventListener('click', async () => {
+        const res = await hwRequest(sh.active ? 'shareStop' : 'shareStart', {});
+        if (res) sysPanels.share = res;
+        renderSharePanel();
+      });
+    }
+
+    document.getElementById('btnWifiBack').addEventListener('click', () => switchView('main'));
+    document.getElementById('btnWifiRefresh').addEventListener('click', () => loadAndRenderWifi(true));
+    document.getElementById('swWifiMaster').addEventListener('click', async () => {
+      const next = !sysPanels.wifi.enabled;
+      sysPanels.wifi.enabled = next;
+      ui.wifi = next;
+      await hwRequest('wifiRadio', { enabled: next });
+      loadAndRenderWifi(next);
     });
-    document.getElementById('cBtnWifi').addEventListener('click', () => document.getElementById('gBtnWifi').click());
+
+    document.getElementById('btnBtBack').addEventListener('click', () => switchView('main'));
+    document.getElementById('btnBtScan').addEventListener('click', () => loadAndRenderBluetooth(true));
+    document.getElementById('swBtMaster').addEventListener('click', async () => {
+      const next = !sysPanels.bt.powered;
+      sysPanels.bt.powered = next;
+      ui.bt = next;
+      await hwRequest('btPower', { enabled: next });
+      loadAndRenderBluetooth(false);
+    });
+
+    document.getElementById('btnPowerBack').addEventListener('click', () => switchView('main'));
+    document.getElementById('btnPowerRefresh').addEventListener('click', () => loadAndRenderPower());
+    document.getElementById('btnShareBack').addEventListener('click', () => switchView('main'));
+    document.getElementById('btnShareOpenFiles').addEventListener('click', () => window.junoPostShell({ action: 'launch', app: 'files' }));
+
+    // Quick connectivity pill + Celeron tiles -> open rich dynamic system panels
+    document.getElementById('gBtnWifi').addEventListener('click', () => {
+      switchView('wifi');
+    });
+    document.getElementById('cBtnWifi').addEventListener('click', () => switchView('wifi'));
 
     document.getElementById('gBtnVol').addEventListener('click', () => {
       ui.muted = !ui.muted;
+      if (window.JunoSounds) window.JunoSounds.configure({ systemMuted: ui.muted });
       window.junoPostShell({ action: 'systemAction', kind: 'mute', value: ui.muted });
       syncControlsUI();
     });
     document.getElementById('gBtnBt').addEventListener('click', () => {
-      ui.bt = !ui.bt;
-      window.junoPostShell({ action: 'systemAction', kind: 'bluetooth', value: ui.bt });
-      syncControlsUI();
+      switchView('bluetooth');
     });
-    document.getElementById('cBtnBt').addEventListener('click', () => document.getElementById('gBtnBt').click());
+    document.getElementById('cBtnBt').addEventListener('click', () => switchView('bluetooth'));
 
     document.getElementById('gBtnNl').addEventListener('click', () => {
       st.nightLight = !st.nightLight;
@@ -3649,10 +4823,9 @@
       });
     }
 
-    // Clicking Battery ring opens Power Management under Settings -> General
+    // Clicking Battery ring opens the Dynamic Battery Wave Power Panel
     document.getElementById('gTilePower').addEventListener('click', () => {
-      ui.settingsTab = 'general';
-      switchView('settings');
+      switchView('power');
     });
 
     document.getElementById('gDateTiles').addEventListener('click', () => {

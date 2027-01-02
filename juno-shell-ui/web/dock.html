@@ -478,7 +478,7 @@
   <nav id="bottomDock" aria-label="Juno OS Floating Dock">
     <canvas class="refract-bg refract-hidden" id="dockOpticsCanvas" aria-hidden="true"></canvas>
     <div class="dock-section">
-      <button type="button" class="dock-weather" id="btnWeatherThemes" title="Weather">
+      <button type="button" class="dock-weather" id="btnWeatherThemes" title="Weather" data-sound="panel-open">
         <i data-icon="cloud-sun" data-size="15"></i>
         <span class="dock-weather-lbl">29°</span>
       </button>
@@ -487,15 +487,15 @@
     <div class="dock-sep"></div>
 
     <div class="dock-section">
-      <button type="button" class="dock-brand-pill" id="btnJunoPanel" title="Control Panel">
+      <button type="button" class="dock-brand-pill" id="btnJunoPanel" title="Control Panel" data-sound="panel-open">
         <span id="junoEmblemSlot" class="ico-wrap"></span>
         <span class="dock-brand-name">JUNO</span>
       </button>
-      <button type="button" class="dock-apps-btn" id="btnAppsPop" title="Apps">
+      <button type="button" class="dock-apps-btn" id="btnAppsPop" title="Apps" data-sound="panel-open">
         <i data-icon="layout-grid" data-size="15"></i>
         <span class="dock-apps-lbl">Apps</span>
       </button>
-      <button type="button" class="dock-icon-btn" id="btnSearch" title="Search" aria-label="Search">
+      <button type="button" class="dock-icon-btn" id="btnSearch" title="Search" aria-label="Search" data-sound="panel-open">
         <i data-icon="search" data-size="15"></i>
       </button>
     </div>
@@ -511,7 +511,7 @@
         <i data-icon="gamepad" data-size="14"></i>
         <span class="gm-exit-lbl">Game Mode · Exit</span>
       </button>
-      <button type="button" class="tray-btn" id="btnTrayPanel" title="Control Panel">
+      <button type="button" class="tray-btn" id="btnTrayPanel" title="Control Panel" data-sound="panel-open">
         <span id="dockTimerCue" class="dock-timer-cue"></span>
         <span class="tray-icons">
           <i data-icon="wifi" data-size="14" id="icoWifi"></i>
@@ -529,6 +529,7 @@
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
   <script src="shared/optics.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
     document.getElementById('junoEmblemSlot').innerHTML = window.junoClamPearlSvg(20);
@@ -684,8 +685,8 @@
         btn.className = `dock-tab${isFoc ? ' focused' : ''}${isMin ? ' minimized' : ''}`;
         const baseTitle = w.title || w.shortTitle || 'Window';
         btn.title = isMin
-          ? `${baseTitle} (Minimized — click to restore)`
-          : (isFoc ? `${baseTitle} (Click to minimize)` : `${baseTitle} (Click to focus, double-click to minimize)`);
+          ? `${baseTitle} — restore`
+          : baseTitle;
         btn.innerHTML = `<span class="ico-wrap">${window.junoSvgIcon(w.icon || 'layout-grid', 14)}</span>` +
           `<span class="dock-tab-lbl"></span>` +
           `<span class="dock-tab-close" title="Close">×</span>`;
@@ -699,24 +700,15 @@
           }
           const now = Date.now();
           const prev = tabClickHistory.get(w.id);
-          // Guard double-click bounce after minimize/restore, while allowing double-click on unfocused tab to minimize
-          if (prev && (now - prev.ts) < 400) {
-            if (prev.action === 'minimize' || prev.action === 'restore') {
-              return;
-            }
-            if (prev.action === 'focus') {
-              tabClickHistory.set(w.id, { action: 'minimize', ts: now });
-              window.junoPostShell({ action: 'minimizeWindow', id: w.id });
-              return;
-            }
+          // Guard rapid click bounce right after restore
+          if (prev && (now - prev.ts) < 350 && prev.action === 'restore') {
+            return;
           }
           if (isMin) {
             tabClickHistory.set(w.id, { action: 'restore', ts: now });
             window.junoPostShell({ action: 'restoreWindow', id: w.id });
-          } else if (isFoc) {
-            tabClickHistory.set(w.id, { action: 'minimize', ts: now });
-            window.junoPostShell({ action: 'minimizeWindow', id: w.id });
           } else {
+            // Clicking any open app tab immediately focuses & raises it to the front
             tabClickHistory.set(w.id, { action: 'focus', ts: now });
             window.junoPostShell({ action: 'focusWindow', id: w.id });
           }
@@ -724,10 +716,6 @@
         btn.addEventListener('dblclick', (ev) => {
           if (ev.target && ev.target.classList.contains('dock-tab-close')) return;
           const now = Date.now();
-          const prev = tabClickHistory.get(w.id);
-          if (prev && (prev.action === 'minimize' || prev.action === 'restore') && (now - prev.ts) < 450) {
-            return;
-          }
           if (!isMin) {
             tabClickHistory.set(w.id, { action: 'minimize', ts: now });
             window.junoPostShell({ action: 'minimizeWindow', id: w.id });
@@ -747,6 +735,7 @@
       const st = (payload && payload.state) || {};
       const tel = (payload && payload.telemetry) || {};
       dockState = Object.assign({}, dockState, st);
+      if (window.JunoSounds) window.JunoSounds.syncFromPayload(payload);
       if (payload && payload.optics) {
         dockOpticsPayload = payload.optics;
       }

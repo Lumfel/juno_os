@@ -12,7 +12,9 @@
 # Guardrail: ZERO hardcoded or pre-set passwords anywhere in this script.
 
 set -euo pipefail
-export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
+export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
+export CARGO_HOME="${CARGO_HOME:-/opt/cargo}"
+export PATH="/opt/cargo/bin:${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OS_BASE_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -21,6 +23,9 @@ ENV_SRC="${OS_BASE_DIR}/env/90-juno-wayland.conf"
 NIRI_SRC="${OS_BASE_DIR}/niri/config.kdl"
 PKG_INSTALL_DESKTOP_SRC="${OS_BASE_DIR}/xdg/juno-pkg-install.desktop"
 DETECT_SCRIPT="${SCRIPT_DIR}/detect-hardware-profile.sh"
+HYBRID_IGPU_SCRIPT="${SCRIPT_DIR}/configure-hybrid-igpu.sh"
+PRELOAD_SCRIPT="${SCRIPT_DIR}/juno-ui-preload.sh"
+PRELOAD_SERVICE="${OS_BASE_DIR}/systemd/juno-ui-preload.service"
 STORAGE_SCRIPT="${SCRIPT_DIR}/setup-storage-memory.sh"
 USER_DIRS_SCRIPT="${SCRIPT_DIR}/setup-user-dirs.sh"
 UFW_SCRIPT="${OS_BASE_DIR}/ufw/setup-ufw.sh"
@@ -36,6 +41,7 @@ APPLY_FSTAB=0
 SKIP_NIRI_BUILD=0
 NIRI_VERSION="v25.02"
 FORCE_NIRI_CONFIG=0
+WITH_NVIDIA=0
 TIMEZONE_ARG=""
 DEFAULT_TIMEZONE="Asia/Manila"
 
@@ -59,6 +65,7 @@ Options:
   --skip-niri-build                 Do not compile niri from source if apt package is absent
   --niri-version <tag>              Git tag to build if compiling niri from source (default: v25.02)
   --force-niri-config               Overwrite existing ~/.config/niri/config.kdl
+  --with-nvidia                     Force proprietary NVIDIA driver install (nvidia-kernel-dkms, nvidia-driver, nvidia-smi)
   --timezone <TZ>                   Timezone to apply when system is still Etc/UTC (default: Asia/Manila)
   --help                            Show this help message
 EOF
@@ -108,6 +115,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --force-niri-config)
             FORCE_NIRI_CONFIG=1
+            shift
+            ;;
+        --with-nvidia)
+            WITH_NVIDIA=1
             shift
             ;;
         --timezone)
@@ -243,6 +254,21 @@ CORE_PACKAGES=(
     usbutils
     libgl1-mesa-dri
     mesa-vulkan-drivers
+    brightnessctl
+)
+
+# Universal laptop firmware pack (requires contrib non-free non-free-firmware)
+FIRMWARE_PACKAGES=(
+    firmware-linux
+    firmware-intel-graphics
+    firmware-iwlwifi
+    firmware-realtek
+    firmware-mediatek
+    firmware-misc-nonfree
+    firmware-sof-signed
+    intel-microcode
+    amd64-microcode
+    brightnessctl
 )
 
 OPTIONAL_PACKAGES=(
@@ -260,10 +286,84 @@ POLKIT_AGENT_CANDIDATES=(
     policykit-1-gnome
 )
 
+enable_debian_nonfree_repos() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "Enable contrib non-free non-free-firmware in /etc/apt/sources.list (and /etc/apt/sources.list.d/debian.sources if present)"
+        return 0
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - <<'PY'
+from pathlib import Path
+
+REQUIRED = ["contrib", "non-free", "non-free-firmware"]
+
+sources_list = Path("/etc/apt/sources.list")
+if sources_list.is_file():
+    lines = sources_list.read_text(encoding="utf-8", errors="ignore").splitlines()
+    changed = False
+    new_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("deb ") or stripped.startswith("deb-src "):
+            parts = stripped.split()
+            if len(parts) >= 4:
+                comps = parts[3:]
+                missing = [c for c in REQUIRED if c not in comps]
+                if missing:
+                    line = line.rstrip() + " " + " ".join(missing)
+                    changed = True
+        new_lines.append(line)
+    if changed:
+        sources_list.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+deb822 = Path("/etc/apt/sources.list.d/debian.sources")
+if deb822.is_file():
+    lines = deb822.read_text(encoding="utf-8", errors="ignore").splitlines()
+    changed = False
+    new_lines = []
+    for line in lines:
+        if line.lstrip().startswith("Components:"):
+            prefix, rest = line.split(":", 1)
+            comps = rest.split()
+            missing = [c for c in REQUIRED if c not in comps]
+            if missing:
+                line = f"{prefix}: {' '.join(comps + missing)}"
+                changed = True
+        new_lines.append(line)
+    if changed:
+        deb822.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+PY
+    elif [[ -f /etc/apt/sources.list ]]; then
+        sed -i -E '/^[[:space:]]*deb[[:space:]]+/{/non-free-firmware/!s/[[:space:]]*$/ contrib non-free non-free-firmware/}' /etc/apt/sources.list
+    fi
+    log_info "Ensured Debian contrib, non-free, and non-free-firmware repositories are enabled."
+}
+
+detect_nvidia_gpu() {
+    if command -v lspci >/dev/null 2>&1; then
+        if lspci -nn 2>/dev/null | grep -Ei '(VGA|3D|Display)' | grep -Eqi '10de:|nvidia'; then
+            return 0
+        fi
+    fi
+    local vf vendor
+    for vf in /sys/class/drm/card[0-9]*/device/vendor; do
+        [[ -r "$vf" ]] || continue
+        vendor="$(tr '[:upper:]' '[:lower:]' < "$vf" 2>/dev/null || true)"
+        if [[ "$vendor" == "0x10de" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 install_apt_packages() {
+    enable_debian_nonfree_repos
+
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "DEBIAN_FRONTEND=noninteractive apt-get update"
         log_dry "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${CORE_PACKAGES[*]}"
+        log_dry "Universal laptop firmware pack: ${FIRMWARE_PACKAGES[*]}"
         log_dry "Best-effort optional packages (if in Debian 13 apt): ${OPTIONAL_PACKAGES[*]}"
         log_dry "First available polkit agent from: ${POLKIT_AGENT_CANDIDATES[*]}"
         return 0
@@ -272,6 +372,18 @@ install_apt_packages() {
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
     apt-get install -y --no-install-recommends "${CORE_PACKAGES[@]}"
+
+    local fw_install=()
+    for pkg in "${FIRMWARE_PACKAGES[@]}"; do
+        if apt-cache show "$pkg" >/dev/null 2>&1; then
+            fw_install+=("$pkg")
+        else
+            log_warn "Firmware package '${pkg}' not available in configured apt repos; skipping."
+        fi
+    done
+    if [[ "${#fw_install[@]}" -gt 0 ]]; then
+        apt-get install -y --no-install-recommends "${fw_install[@]}"
+    fi
 
     local opt_install=()
     for pkg in "${OPTIONAL_PACKAGES[@]}"; do
@@ -292,6 +404,47 @@ install_apt_packages() {
     if [[ "${#opt_install[@]}" -gt 0 ]]; then
         apt-get install -y --no-install-recommends "${opt_install[@]}"
     fi
+}
+
+install_nvidia_proprietary() {
+    local should_install=0
+    local reason=""
+    if [[ "$WITH_NVIDIA" -eq 1 ]]; then
+        should_install=1
+        reason="--with-nvidia"
+    elif detect_nvidia_gpu; then
+        should_install=1
+        reason="auto-detected NVIDIA GPU"
+    fi
+
+    if [[ "$should_install" -eq 0 ]]; then
+        log_info "No NVIDIA GPU detected and --with-nvidia not set; skipping NVIDIA driver install."
+        return 0
+    fi
+
+    # Explicitly install proprietary nvidia-kernel-dkms (avoid open kernel module due to Debian 13
+    # kernel 6.12.100+ compile bug #1143204).
+    local nvidia_pkgs=(
+        linux-headers-amd64
+        nvidia-kernel-dkms
+        nvidia-driver
+        nvidia-smi
+    )
+
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "NVIDIA proprietary driver install (${reason}): apt-get install -y ${nvidia_pkgs[*]}"
+        log_dry "Write 'options nvidia-drm modeset=1 fbdev=1' -> /etc/modprobe.d/nvidia-drm.conf"
+        log_dry "update-initramfs -u"
+        return 0
+    fi
+
+    log_info "Installing proprietary NVIDIA drivers (${reason})..."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${nvidia_pkgs[@]}"
+    mkdir -p /etc/modprobe.d
+    printf 'options nvidia-drm modeset=1 fbdev=1\n' > /etc/modprobe.d/nvidia-drm.conf
+    chmod 0644 /etc/modprobe.d/nvidia-drm.conf
+    update-initramfs -u
+    log_info "Configured /etc/modprobe.d/nvidia-drm.conf and refreshed initramfs."
 }
 
 install_niri() {
@@ -344,6 +497,7 @@ install_niri() {
         cargo build --locked --release
         install -m 0755 target/release/niri /usr/local/bin/niri
         install -m 0755 resources/niri-session /usr/local/bin/niri-session
+        mkdir -p /usr/local/lib/systemd/user /usr/local/share/wayland-sessions
         install -D -m 0644 resources/niri.desktop /usr/local/share/wayland-sessions/niri.desktop
         if [[ -f resources/niri.service ]]; then
             sed 's|/usr/bin/niri|/usr/local/bin/niri|g' resources/niri.service > /usr/local/lib/systemd/user/niri.service
@@ -422,6 +576,19 @@ install_wayland_env_and_shims() {
     log_info "Installing native Wayland environment drop-in and Phase 1 helper shims..."
     run_cmd install -D -m 0644 "$ENV_SRC" /etc/environment.d/90-juno-wayland.conf
     run_cmd install -D -m 0755 "$DETECT_SCRIPT" /usr/local/lib/juno/detect-hardware-profile.sh
+    if [[ -f "$HYBRID_IGPU_SCRIPT" ]]; then
+        run_cmd install -D -m 0755 "$HYBRID_IGPU_SCRIPT" /usr/local/lib/juno/configure-hybrid-igpu.sh
+    fi
+    if [[ -f "$PRELOAD_SCRIPT" && -f "$PRELOAD_SERVICE" ]]; then
+        run_cmd install -D -m 0755 "$PRELOAD_SCRIPT" /usr/local/lib/juno/juno-ui-preload.sh
+        run_cmd install -D -m 0644 "$PRELOAD_SERVICE" /etc/systemd/system/juno-ui-preload.service
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            log_dry "systemctl daemon-reload && systemctl enable juno-ui-preload.service (RAM-gated >= 8 GB)"
+        elif [[ -d /run/systemd/system ]]; then
+            systemctl daemon-reload || true
+            systemctl enable juno-ui-preload.service >/dev/null 2>&1 || true
+        fi
+    fi
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
         log_dry "Install /usr/local/bin/juno-terminal (launches foot; skipped if already installed)"
@@ -437,7 +604,9 @@ install_wayland_env_and_shims() {
 #!/usr/bin/env bash
 # Juno OS Phase 1 Terminal shim (replaced by Liquid Glass Terminal in Phase 3/4)
 set -euo pipefail
-export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
+export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
+export CARGO_HOME="${CARGO_HOME:-/opt/cargo}"
+export PATH="/opt/cargo/bin:${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 exec foot "$@"
 EOF
         chmod 0755 /usr/local/bin/juno-terminal
@@ -450,7 +619,9 @@ EOF
 #!/usr/bin/env bash
 # Juno OS Phase 1 Shell stub (keeps niri Super_L binding valid until Phase 3/4)
 set -euo pipefail
-export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
+export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
+export CARGO_HOME="${CARGO_HOME:-/opt/cargo}"
+export PATH="/opt/cargo/bin:${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
 if command -v notify-send >/dev/null 2>&1; then
     notify-send "Juno OS" "Productivity Panel arrives in Phase 3 (shell-rust)." || true
 else
@@ -570,6 +741,9 @@ install_niri_config() {
     fi
 
     install -D -m 0644 "$NIRI_SRC" "$dst"
+    if [[ -f "$HYBRID_IGPU_SCRIPT" ]]; then
+        bash "$HYBRID_IGPU_SCRIPT" --niri-config "$dst" || true
+    fi
     if [[ "$TARGET_USER" != "root" ]]; then
         chown -R "${TARGET_USER}:${TARGET_GROUP}" "${TARGET_HOME}/.config/niri"
     fi
@@ -588,11 +762,11 @@ ensure_tty1_niri_autostart() {
 
     mkdir -p "$(dirname "$target_file")"
     if [[ -f "$target_file" ]] && grep -Fq "$marker_begin" "$target_file" 2>/dev/null; then
-        if grep -Fq "JUNO_NIRI_STARTING" "$target_file" 2>/dev/null; then
-            log_info "tty1 niri-session autostart (loop-guarded) already present in ${target_file}"
+        if grep -Fq "JUNO_NIRI_STARTING" "$target_file" 2>/dev/null && grep -Fq "configure-hybrid-igpu.sh" "$target_file" 2>/dev/null; then
+            log_info "tty1 niri-session autostart (loop-guarded + hybrid-iGPU check) already present in ${target_file}"
             return 0
         fi
-        # Upgrade legacy unguarded block in-place so niri-session's internal `bash -l` never loops on tty1
+        # Upgrade legacy block in-place so niri-session's internal `bash -l` never loops and hybrid iGPU pin updates pre-launch
         local tmp_prof="${target_file}.juno.tmp"
         awk '
             /^# >>> juno-tty1-niri-session >>>/ {
@@ -600,6 +774,7 @@ ensure_tty1_niri_autostart() {
                 print "# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)"
                 print "if [ -z \"${WAYLAND_DISPLAY:-}\" ] && [ -z \"${JUNO_NIRI_STARTING:-}\" ] && [ \"$(tty 2>/dev/null)\" = \"/dev/tty1\" ]; then"
                 print "    export JUNO_NIRI_STARTING=1"
+                print "    [ -x /usr/local/lib/juno/configure-hybrid-igpu.sh ] && /usr/local/lib/juno/configure-hybrid-igpu.sh --niri-config \"$HOME/.config/niri/config.kdl\" >/dev/null 2>&1 || true"
                 print "    exec niri-session"
                 print "fi"
                 print "# <<< juno-tty1-niri-session <<<"
@@ -612,7 +787,7 @@ ensure_tty1_niri_autostart() {
         if [[ -n "$owner_spec" ]]; then
             chown "$owner_spec" "$target_file" 2>/dev/null || true
         fi
-        log_info "Upgraded tty1 niri-session autostart block with JUNO_NIRI_STARTING guard in ${target_file}"
+        log_info "Upgraded tty1 niri-session autostart block with loop guard + hybrid-iGPU hook in ${target_file}"
         return 0
     fi
 
@@ -631,6 +806,7 @@ EOF
 # Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
     export JUNO_NIRI_STARTING=1
+    [ -x /usr/local/lib/juno/configure-hybrid-igpu.sh ] && /usr/local/lib/juno/configure-hybrid-igpu.sh --niri-config "$HOME/.config/niri/config.kdl" >/dev/null 2>&1 || true
     exec niri-session
 fi
 # <<< juno-tty1-niri-session <<<
@@ -845,6 +1021,7 @@ PY
 
 # Execute provisioning steps
 install_apt_packages
+install_nvidia_proprietary
 install_niri
 ensure_niri_service_paths
 configure_services_and_groups

@@ -15,12 +15,16 @@ import subprocess
 from typing import Any, Callable
 
 from host.config import (
+    DEFAULT_APP_THEMES_TOML,
     DEFAULT_SHELL_TOML,
     apply_renderer_env_defaults,
     expand_path,
     load_shell_state,
+    resolve_app_theme,
 )
+from host.game_mode import is_game_mode_active
 from host.ipc import send_command
+from host.system_bridge import read_system_telemetry
 
 # Canonical 10 official Juno themes — 1-to-1 hex parity with vendor/juno_v2/frontend/src/lib/themes.ts
 CHROME_THEMES: dict[str, dict[str, Any]] = {
@@ -393,6 +397,7 @@ def run_floating_webkit_app(
     height: int,
     initial_badge: str = "",
     variant: str = "default",
+    app_theme_key: str = "",
     on_js_message: Callable[[dict[str, Any], dict[str, Any]], None],
     on_ready: Callable[[dict[str, Any]], None] | None = None,
     on_shutdown: Callable[[dict[str, Any]], None] | None = None,
@@ -444,6 +449,11 @@ def run_floating_webkit_app(
             return TERMINAL_CHROME_THEMES[theme_key]["rgba"]
         return CHROME_THEMES.get(theme_key, CHROME_THEMES["sill"])["rgba"]
 
+    def _effective_theme(st_obj: Any) -> str:
+        if app_theme_key:
+            return resolve_app_theme(app_theme_key, st_obj.theme)
+        return st_obj.theme
+
     def apply_theme(theme_key: str) -> None:
         key = theme_key if theme_key in CHROME_THEMES else "sill"
         prov = ctx.get("provider")
@@ -456,15 +466,23 @@ def run_floating_webkit_app(
             rgba.red, rgba.green, rgba.blue, rgba.alpha = r, g, b, a
             wv.set_background_color(rgba)
         if ctx.get("ready"):
-            payload = json.dumps(
-                {
-                    "theme": key,
-                    "isCompact": bool(ctx["state"].is_compact),
-                    "isVirtualBox": bool(ctx["state"].is_virtualbox),
-                    "hardwareProfile": ctx["state"].hardware_profile,
-                }
+            tel = read_system_telemetry()
+            payload_obj = {
+                "theme": key,
+                "isCompact": bool(ctx["state"].is_compact),
+                "isVirtualBox": bool(ctx["state"].is_virtualbox),
+                "hardwareProfile": ctx["state"].hardware_profile,
+                "uiSoundsEnabled": bool(ctx["state"].ui_sounds_enabled),
+                "uiSoundVolume": int(ctx["state"].ui_sound_volume),
+                "gameMode": bool(is_game_mode_active()),
+                "systemMuted": bool(tel.get("muted", False)),
+                "systemVolume": int(tel.get("volume", 72)),
+            }
+            payload = json.dumps(payload_obj)
+            eval_js(
+                f"window.__junoApplyAppTheme && window.__junoApplyAppTheme({payload});"
+                f"window.JunoSounds && window.JunoSounds.syncFromPayload({payload});"
             )
-            eval_js(f"window.__junoApplyAppTheme && window.__junoApplyAppTheme({payload});")
         if on_theme_changed is not None:
             on_theme_changed(key, ctx)
 
@@ -475,8 +493,9 @@ def run_floating_webkit_app(
 
     def on_activate(gtk_app: Any) -> None:
         st = ctx["state"]
+        eff_theme = _effective_theme(st)
         provider = Gtk.CssProvider()
-        provider.load_from_string(build_window_chrome_css(st.theme, variant=variant))
+        provider.load_from_string(build_window_chrome_css(eff_theme, variant=variant))
         ctx["provider"] = provider
         display = Gdk.Display.get_default()
         if display is not None:
@@ -610,7 +629,7 @@ def run_floating_webkit_app(
             action = str(data.get("action", "")).strip()
             if action == "ready":
                 ctx["ready"] = True
-                apply_theme(ctx["state"].theme)
+                apply_theme(_effective_theme(ctx["state"]))
                 if on_ready is not None:
                     on_ready(ctx)
                 return
@@ -645,7 +664,7 @@ def run_floating_webkit_app(
         wv.set_vexpand(True)
         wv.connect("context-menu", lambda *_args: True)
 
-        r, g, b, a = _resolve_rgba(st.theme)
+        r, g, b, a = _resolve_rgba(eff_theme)
         rgba = Gdk.RGBA()
         rgba.red, rgba.green, rgba.blue, rgba.alpha = r, g, b, a
         wv.set_background_color(rgba)
@@ -654,6 +673,8 @@ def run_floating_webkit_app(
         settings.set_enable_developer_extras(False)
         settings.set_allow_file_access_from_file_urls(True)
         settings.set_enable_webgl(False)
+        if hasattr(settings, "set_media_playback_requires_user_gesture"):
+            settings.set_media_playback_requires_user_gesture(False)
         disable_webkit_partial_damage(WebKit, settings)
 
         ctx["webview"] = wv
@@ -663,24 +684,60 @@ def run_floating_webkit_app(
         win.set_child(frame)
         win.present()
 
-        # Live theme watcher (~1.5s mtime poll on ~/.config/juno/shell.toml)
+        # Live theme & UI sound watcher (~1.5s mtime poll on shell.toml, app-themes.toml, Game Mode)
         shell_p = expand_path(DEFAULT_SHELL_TOML)
+        app_themes_p = expand_path(DEFAULT_APP_THEMES_TOML)
         last_state = {
             "mtime": shell_p.stat().st_mtime if shell_p.is_file() else 0.0,
-            "theme": st.theme,
+            "at_mtime": app_themes_p.stat().st_mtime if app_themes_p.is_file() else 0.0,
+            "theme": eff_theme,
+            "sound_sig": (
+                bool(ctx["state"].ui_sounds_enabled),
+                int(ctx["state"].ui_sound_volume),
+                bool(is_game_mode_active()),
+            ),
+            "ticks": 0,
         }
 
         def _watch_theme() -> bool:
             if ctx.get("closed"):
                 return False
+            last_state["ticks"] = int(last_state["ticks"]) + 1
             cur_m = shell_p.stat().st_mtime if shell_p.is_file() else 0.0
-            if cur_m != last_state["mtime"]:
+            cur_at = app_themes_p.stat().st_mtime if app_themes_p.is_file() else 0.0
+            cur_gm = bool(is_game_mode_active())
+            shell_changed = cur_m != last_state["mtime"] or cur_at != last_state["at_mtime"]
+            if shell_changed:
                 last_state["mtime"] = cur_m
+                last_state["at_mtime"] = cur_at
                 fresh = load_shell_state()
                 ctx["state"] = fresh
-                if fresh.theme != last_state["theme"]:
-                    last_state["theme"] = fresh.theme
-                    apply_theme(fresh.theme)
+                fresh_eff = _effective_theme(fresh)
+                if fresh_eff != last_state["theme"]:
+                    last_state["theme"] = fresh_eff
+                    apply_theme(fresh_eff)
+            cur_sig = (
+                bool(ctx["state"].ui_sounds_enabled),
+                int(ctx["state"].ui_sound_volume),
+                cur_gm,
+            )
+            # Sync sound/mute state on shell.toml change, Game Mode change, or periodic ~6s telemetry refresh
+            if shell_changed or cur_sig != last_state["sound_sig"] or (last_state["ticks"] % 4 == 0):
+                last_state["sound_sig"] = cur_sig
+                if ctx.get("ready"):
+                    tel = read_system_telemetry()
+                    snd_payload = json.dumps(
+                        {
+                            "uiSoundsEnabled": cur_sig[0],
+                            "uiSoundVolume": cur_sig[1],
+                            "gameMode": cur_sig[2],
+                            "systemMuted": bool(tel.get("muted", False)),
+                            "systemVolume": int(tel.get("volume", 72)),
+                        }
+                    )
+                    eval_js(
+                        f"window.JunoSounds && window.JunoSounds.syncFromPayload({snd_payload});"
+                    )
             return True
 
         GLib.timeout_add(1500, _watch_theme)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import sys
 import uuid
@@ -34,8 +35,36 @@ from host.devifer_backend import (  # noqa: E402
     sync_default_editor_to_commands,
     trigger_os_notification,
 )
-from host.floating_window import check_floating_gi_deps, run_floating_webkit_app  # noqa: E402
+from host.floating_window import (  # noqa: E402
+    check_floating_gi_deps,
+    configure_app_renderer_env,
+    run_floating_webkit_app,
+)
+from host.niri_windows import (  # noqa: E402
+    find_window_by_app_id,
+    focus_or_raise_niri_window,
+)
 from host.system_bridge import _spawn_detached, launch_app, open_user_path  # noqa: E402
+
+DEVIFER_APP_IDS: tuple[str, ...] = ("org.junoos.devifer", "devifer", "juno-devifer")
+
+
+def _log_devifer(msg: str) -> None:
+    try:
+        rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        log_path = (Path(rt) / "juno-devifer.log") if rt else Path("/tmp/juno-devifer.log")
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(f"[juno-devifer] {msg}\n")
+    except OSError:
+        pass
+
+
+def try_focus_existing_devifer() -> bool:
+    """If a Devifer window is already open in niri, raise and focus it instead of duplicating."""
+    existing = find_window_by_app_id(DEVIFER_APP_IDS)
+    if existing is None:
+        return False
+    return focus_or_raise_niri_window(int(existing["id"]))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -43,6 +72,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Juno OS Phase 4 — Liquid Glass Devifer 3-Pane Code-Project Workbench"
     )
     parser.add_argument("--project", default="", help="Initial project id to focus")
+    parser.add_argument("--new-window", action="store_true", help="Always open a new Devifer window")
     parser.add_argument("--check-deps", action="store_true", help="Verify GTK4 + WebKitGTK 6.0 GI deps")
     parser.add_argument("--dry-run", action="store_true", help="Print resolved config, project summary, and exit")
     return parser.parse_args(argv)
@@ -54,6 +84,7 @@ def _utc_now_iso() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    applied_env = configure_app_renderer_env()
 
     if args.check_deps:
         ok, msg = check_floating_gi_deps()
@@ -70,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                     "theme": st.theme,
                     "hardware_profile": st.hardware_profile,
                     "edition": st.edition,
+                    "renderer_env": applied_env,
                     "html": str(WEB_DIR / "devifer.html"),
                     "html_exists": (WEB_DIR / "devifer.html").is_file(),
                     "project_count": len(store["projects"]),
@@ -79,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
                 indent=2,
             )
         )
+        return 0
+
+    if not args.new_window and not args.project and try_focus_existing_devifer():
+        _log_devifer("Focused existing Devifer window in niri")
         return 0
 
     state_box: dict[str, Any] = {
@@ -337,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
         width=960,
         height=640,
         initial_badge="Workspace",
+        app_theme_key="devifer",
         on_js_message=on_js_message,
         on_ready=on_ready,
     )

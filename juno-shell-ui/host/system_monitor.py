@@ -234,6 +234,21 @@ def _read_disk_counters() -> tuple[int, int]:
     return r_sec, w_sec
 
 
+def _read_gpu_list() -> list[dict[str, Any]]:
+    """Read GPU 0 (Intel UHD) + GPU 1 (NVIDIA RTX 4050) using juno-bridge hardware_api."""
+    bridge_root = Path(__file__).resolve().parents[2] / "juno-bridge"
+    if bridge_root.is_dir() and str(bridge_root) not in sys.path:
+        sys.path.insert(0, str(bridge_root))
+    try:
+        from daemon.hardware_api import read_gpu_telemetry  # type: ignore[import-not-found]
+
+        data = read_gpu_telemetry()
+        gpus = data.get("gpus") if isinstance(data, dict) else []
+        return gpus if isinstance(gpus, list) else []
+    except Exception:
+        return []
+
+
 def _read_net_counters() -> tuple[str, int, int]:
     """Return (primary_iface, rx_bytes, tx_bytes) summing non-loopback interfaces."""
     p = Path("/proc/net/dev")
@@ -683,6 +698,9 @@ class SystemMonitorCollector:
         # 5. Process list from /proc/[pid]
         processes, thread_total = self._sample_processes(total_delta)
 
+        # 6. GPU telemetry (GPU 0 Intel UHD via DRM sysfs + GPU 1 NVIDIA via nvidia-smi)
+        gpus = _read_gpu_list()
+
         self._prev_ts = now
         return {
             "cpu": {
@@ -712,6 +730,7 @@ class SystemMonitorCollector:
                 "rxTotalMb": round(rx_b / (1024 * 1024), 1),
                 "txTotalMb": round(tx_b / (1024 * 1024), 1),
             },
+            "gpus": gpus,
             "processes": processes,
         }
 

@@ -563,6 +563,7 @@
               <div class="perf-card-sub" id="cardNetSub">0 KB/s</div>
             </div>
           </button>
+          <div id="perfGpuCards" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
 
         <div class="perf-detail">
@@ -636,6 +637,7 @@
 
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
 
@@ -654,7 +656,8 @@
       cpu: new Array(MAX_HIST).fill(0),
       memory: new Array(MAX_HIST).fill(0),
       disk: new Array(MAX_HIST).fill(0),
-      network: new Array(MAX_HIST).fill(0)
+      network: new Array(MAX_HIST).fill(0),
+      gpus: {}
     };
 
     let latestSample = null;
@@ -707,14 +710,16 @@
       });
     });
 
-    /* Performance Rail Selection */
-    document.querySelectorAll('.perf-card[data-perf]').forEach((card) => {
-      card.addEventListener('click', () => {
-        activePerf = card.dataset.perf;
-        document.querySelectorAll('.perf-card[data-perf]').forEach((c) => c.classList.toggle('active', c === card));
-        renderPerformance();
+    function bindPerfCardClicks() {
+      document.querySelectorAll('.perf-card[data-perf]').forEach((card) => {
+        card.onclick = () => {
+          activePerf = card.dataset.perf;
+          document.querySelectorAll('.perf-card[data-perf]').forEach((c) => c.classList.toggle('active', c.dataset.perf === activePerf));
+          renderPerformance();
+        };
       });
-    });
+    }
+    bindPerfCardClicks();
 
     /* Sortable Process Table Headers with ▲/▼ indicators */
     const procSortHeaders = Array.from(document.querySelectorAll('#tab-processes th[data-sort]'));
@@ -877,6 +882,7 @@
     function renderPerformance() {
       if (!latestSample) return;
       const { cpu, memory, disk, network } = latestSample;
+      const gpus = Array.isArray(latestSample.gpus) ? latestSample.gpus : [];
 
       const diskMax = Math.max(5, ...hist.disk);
       const netMax = Math.max(100, ...hist.network);
@@ -891,13 +897,57 @@
       document.getElementById('cardDiskSub').textContent = `${(disk.readMbS + disk.writeMbS).toFixed(1)} MB/s · ${disk.freeGb} GB free`;
       document.getElementById('cardNetSub').textContent = `↓ ${network.rxKbS.toFixed(0)} · ↑ ${network.txKbS.toFixed(0)} KB/s`;
 
+      // Dynamic GPU 0 (Intel UHD) / GPU 1 (NVIDIA RTX 4050) cards — show ONLY detected GPUs
+      const gpuRail = document.getElementById('perfGpuCards');
+      if (gpuRail) {
+        gpuRail.innerHTML = gpus.map((g, i) => {
+          const gid = `gpu-${i}`;
+          const series = hist.gpus[gid] || new Array(MAX_HIST).fill(0);
+          const tempTxt = g.tempC != null ? ` · ${g.tempC.toFixed(0)}°C` : '';
+          const vramTxt = (g.vramUsedMb != null && g.vramTotalMb != null)
+            ? ` · ${(g.vramUsedMb / 1024).toFixed(1)}/${(g.vramTotalMb / 1024).toFixed(0)} GB`
+            : '';
+          const shortName = String(g.name || 'GPU').replace(/^NVIDIA GeForce\s+/i, '').replace(/\s+Laptop GPU$/i, '');
+          return `<button type="button" class="perf-card${activePerf === gid ? ' active' : ''}" data-perf="${gid}">
+            <div class="spark-box">${buildSparklineSvg(series, 100)}</div>
+            <div style="min-width:0;">
+              <div class="perf-card-title">${esc(g.slot || `GPU ${i}`)}</div>
+              <div class="perf-card-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(shortName)}</div>
+              <div class="perf-card-sub">${Number(g.utilizationPct || 0).toFixed(0)}%${vramTxt}${tempTxt}</div>
+            </div>
+          </button>`;
+        }).join('');
+        bindPerfCardClicks();
+      }
+      if (activePerf.startsWith('gpu-') && !gpus[parseInt(activePerf.slice(4), 10)]) {
+        activePerf = 'cpu';
+      }
+
       const titleEl = document.getElementById('perfDetailTitle');
       const subEl = document.getElementById('perfDetailSubtitle');
       const topLbl = document.getElementById('graphTopLabel');
       const gridEl = document.getElementById('perfMetricsGrid');
 
       let metrics = [];
-      if (activePerf === 'cpu') {
+      if (activePerf.startsWith('gpu-')) {
+        const idx = parseInt(activePerf.slice(4), 10);
+        const gpu = gpus[idx];
+        const series = hist.gpus[activePerf] || new Array(MAX_HIST).fill(0);
+        titleEl.textContent = gpu.slot || `GPU ${idx}`;
+        subEl.textContent = gpu.name || 'Graphics Processor';
+        topLbl.textContent = '100% utilization';
+        renderMainGraph(series, 100);
+        metrics = [
+          ['Utilization', `${Number(gpu.utilizationPct || 0).toFixed(1)}%`],
+          ['Driver', String(gpu.driver || gpu.vendor || 'DRM')],
+          ['Clock', gpu.clockMhz ? `${gpu.clockMhz} MHz` : '—'],
+          ['Temperature', gpu.tempC != null ? `${gpu.tempC.toFixed(0)} °C` : '—'],
+          ['VRAM', (gpu.vramUsedMb != null && gpu.vramTotalMb != null)
+            ? `${(gpu.vramUsedMb / 1024).toFixed(2)} / ${(gpu.vramTotalMb / 1024).toFixed(1)} GB`
+            : 'Shared System RAM'],
+          ['Power', gpu.powerW != null ? `${gpu.powerW.toFixed(1)} W` : '—']
+        ];
+      } else if (activePerf === 'cpu') {
         titleEl.textContent = 'CPU';
         subEl.textContent = cpu.model;
         topLbl.textContent = '100% utilization';
@@ -1008,6 +1058,13 @@
       hist.memory.push(snap.memory.pct || 0); hist.memory.shift();
       hist.disk.push((snap.disk.readMbS || 0) + (snap.disk.writeMbS || 0)); hist.disk.shift();
       hist.network.push((snap.network.rxKbS || 0) + (snap.network.txKbS || 0)); hist.network.shift();
+      const gpus = Array.isArray(snap.gpus) ? snap.gpus : [];
+      gpus.forEach((g, i) => {
+        const gid = `gpu-${i}`;
+        if (!hist.gpus[gid]) hist.gpus[gid] = new Array(MAX_HIST).fill(0);
+        hist.gpus[gid].push(Number(g.utilizationPct || 0));
+        hist.gpus[gid].shift();
+      });
 
       document.getElementById('footSummary').textContent = `CPU ${snap.cpu.pct.toFixed(0)}% · RAM ${snap.memory.pct.toFixed(0)}%`;
       document.getElementById('footUptime').textContent = `Uptime ${snap.cpu.uptime}`;

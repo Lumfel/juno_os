@@ -4,7 +4,9 @@
 # Zero hardcoded passwords or credentials.
 
 set -euo pipefail
-export PATH="${PATH}:/usr/local/sbin:/usr/sbin:/sbin:/opt/cargo/bin:${HOME}/.cargo/bin"
+export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
+export CARGO_HOME="${CARGO_HOME:-/opt/cargo}"
+export PATH="/opt/cargo/bin:${PATH}:/usr/local/sbin:/usr/sbin:/sbin:${HOME}/.cargo/bin"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"

@@ -31,6 +31,7 @@ from daemon.config import (  # noqa: E402
     sync_theme_to_shell_toml,
     validate_loopback_host,
 )
+from daemon.hardware_api import register_phase6_bridge_routes  # noqa: E402
 
 DEFAULT_LIMIT_CONCURRENCY = 64
 DEFAULT_TIMEOUT_KEEP_ALIVE = 5
@@ -321,6 +322,7 @@ def build_bridge_app(cfg: BridgeRuntimeConfig, bound_port: int) -> Any:
         }
 
     # Prepend BEFORE vendor/juno_v2's /{full_path:path} SPA catch-all route
+    register_phase6_bridge_routes(app)
     register_bridge_status_route(app, bridge_status)
 
     return app

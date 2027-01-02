@@ -272,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         width=740,
         height=440,
         initial_badge="",
+        app_theme_key="terminal",
         variant="terminal",
         on_js_message=on_js_message,
         on_ready=on_ready,

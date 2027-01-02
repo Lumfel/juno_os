@@ -319,7 +319,7 @@ fn run_devifer(project_id: Option<&str>) {
             let hp = HardwareProfile::load_or_default();
             if hp.is_virtualbox() {
                 "virtualbox".to_string()
-            } else if hp.is_celeron() {
+            } else if hp.is_compact() {
                 "celeron_compact".to_string()
             } else {
                 "full_victus".to_string()

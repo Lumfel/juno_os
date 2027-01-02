@@ -174,6 +174,7 @@
       const lblEl = wrap.querySelector('.juno-dd-lbl');
       if (lblEl) lblEl.textContent = nextLabel;
       closeDropdowns();
+      if (window.JunoSounds) window.JunoSounds.playBubbleClick();
       try {
         btn.focus({ preventScroll: true });
       } catch (_) {}

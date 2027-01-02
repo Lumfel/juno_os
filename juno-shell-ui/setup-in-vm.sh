@@ -110,6 +110,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     log_dry "Install /usr/local/bin/juno-shell-ui      -> ${SCRIPT_DIR}/host/juno_shell_ui.py"
     log_dry "Install /usr/local/bin/juno-lock-ui       -> ${SCRIPT_DIR}/host/juno_lock_ui.py"
     log_dry "Install /usr/local/bin/juno-terminal      -> ${SCRIPT_DIR}/host/juno_terminal.py"
+    log_dry "Install /usr/local/bin/juno-files         -> ${SCRIPT_DIR}/host/juno_files.py"
     log_dry "Install /usr/local/bin/juno-monitor       -> ${SCRIPT_DIR}/host/juno_monitor.py"
     log_dry "Install /usr/local/bin/juno-devifer       -> ${SCRIPT_DIR}/host/juno_devifer.py"
     log_dry "Install /usr/local/bin/juno-game-mode     -> ${SCRIPT_DIR}/host/game_mode.py"
@@ -117,6 +118,8 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     log_dry "Install /usr/local/bin/juno-pkg-install   -> ${SCRIPT_DIR}/host/juno_pkg_install.py"
     log_dry "Install /usr/local/share/applications/juno-pkg-install.desktop and register MIME defaults (.deb, .flatpakref)"
     log_dry "Install optional daily user timer /usr/local/lib/systemd/user/juno-update-check.{service,timer}"
+    log_dry "Install /usr/local/lib/juno/configure-hybrid-igpu.sh and /usr/local/lib/juno/juno-ui-preload.sh + juno-ui-preload.service (RAM-gated >= 8 GB)"
+    log_dry "Record ${SCRIPT_DIR}/web -> /etc/juno/ui-web-dir for early-boot RAM/tmpfs preload"
     log_dry "Install /usr/local/bin/juno-zen-theme-sync -> ${SCRIPT_DIR}/zen-theme-sync.py"
     log_dry "Install /usr/local/bin/juno-foot-theme-sync -> ${SCRIPT_DIR}/foot-theme-sync.py"
     log_dry "Back up /usr/local/bin/juno-shell-launch -> juno-shell-launch.rust-gtk.bak (if not backed up)"
@@ -134,6 +137,24 @@ else
     if [[ -f "${REPO_DIR}/os-base/scripts/detect-hardware-profile.sh" ]]; then
         install -D -m 0755 "${REPO_DIR}/os-base/scripts/detect-hardware-profile.sh" /usr/local/lib/juno/detect-hardware-profile.sh
         log_info "Installed /usr/local/lib/juno/detect-hardware-profile.sh"
+    fi
+
+    if [[ -f "${REPO_DIR}/os-base/scripts/configure-hybrid-igpu.sh" ]]; then
+        install -D -m 0755 "${REPO_DIR}/os-base/scripts/configure-hybrid-igpu.sh" /usr/local/lib/juno/configure-hybrid-igpu.sh
+        log_info "Installed /usr/local/lib/juno/configure-hybrid-igpu.sh"
+    fi
+
+    if [[ -f "${REPO_DIR}/os-base/scripts/juno-ui-preload.sh" && -f "${REPO_DIR}/os-base/systemd/juno-ui-preload.service" ]]; then
+        install -D -m 0755 "${REPO_DIR}/os-base/scripts/juno-ui-preload.sh" /usr/local/lib/juno/juno-ui-preload.sh
+        install -D -m 0644 "${REPO_DIR}/os-base/systemd/juno-ui-preload.service" /etc/systemd/system/juno-ui-preload.service
+        mkdir -p /etc/juno
+        printf '%s\n' "${SCRIPT_DIR}/web" > /etc/juno/ui-web-dir
+        chmod 0644 /etc/juno/ui-web-dir
+        if [[ -d /run/systemd/system ]]; then
+            systemctl daemon-reload || true
+            systemctl enable juno-ui-preload.service >/dev/null 2>&1 || true
+        fi
+        log_info "Installed juno-ui-preload.service (RAM-gated >= 8 GB) with /etc/juno/ui-web-dir"
     fi
 
     if [[ ! -f /usr/local/bin/juno-session-autostart ]] || ! grep -q 'xdg-desktop-portal-gtk.service' /usr/local/bin/juno-session-autostart 2>/dev/null; then
@@ -275,6 +296,18 @@ case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
         ;;
 esac
 
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability: disable WebKit DMA-BUF cross-GPU sharing
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
+
 # Dynamically resolve libgtk4-layer-shell.so.0 BEFORE libwayland-client loads
 LAYER_LIB=""
 for cand in /usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0 /usr/lib/aarch64-linux-gnu/libgtk4-layer-shell.so.0 /usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so; do
@@ -342,6 +375,18 @@ case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
         export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
         ;;
 esac
+
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability: disable WebKit DMA-BUF cross-GPU sharing
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
 
 # Dynamically resolve libgtk4-layer-shell.so.0 BEFORE libwayland-client loads
 LAYER_LIB=""
@@ -466,10 +511,76 @@ case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
         ;;
 esac
 
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
+
 exec /usr/bin/python3 -B "${SCRIPT_DIR}/host/juno_terminal.py" "\$@"
 EOF
     chmod 0755 /usr/local/bin/juno-terminal
     log_info "Installed /usr/local/bin/juno-terminal"
+
+    cat > /usr/local/bin/juno-files <<EOF
+#!/usr/bin/env bash
+# Juno OS Phase 6.5 — Frosted Liquid Glass File Manager
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+export GTK_A11Y="\${GTK_A11Y:-none}"
+
+RUNTIME_BASE="\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}"
+if [[ -f "\${RUNTIME_BASE}/juno/hardware-profile.env" ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "\${RUNTIME_BASE}/juno/hardware-profile.env"
+    set +a
+elif [[ -f /etc/juno/hardware-profile.env ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source /etc/juno/hardware-profile.env
+    set +a
+fi
+
+[[ "\${GSK_RENDERER:-}" == "gl" || "\${GSK_RENDERER:-}" == "cairo" ]] && unset GSK_RENDERER
+
+case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
+    virtualbox)
+        export LIBGL_ALWAYS_SOFTWARE="\${LIBGL_ALWAYS_SOFTWARE:-1}"
+        export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
+        export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+        export WEBKIT_DISABLE_COMPOSITING_MODE="\${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"
+        ;;
+    celeron_compact)
+        export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
+        export WEBKIT_DISABLE_COMPOSITING_MODE="\${WEBKIT_DISABLE_COMPOSITING_MODE:-1}"
+        ;;
+    *)
+        export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
+        ;;
+esac
+
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
+
+exec /usr/bin/python3 -B "${SCRIPT_DIR}/host/juno_files.py" "\$@"
+EOF
+    chmod 0755 /usr/local/bin/juno-files
+    log_info "Installed /usr/local/bin/juno-files"
 
     cat > /usr/local/bin/juno-monitor <<EOF
 #!/usr/bin/env bash
@@ -508,6 +619,18 @@ case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
         export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
         ;;
 esac
+
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
 
 exec /usr/bin/python3 -B "${SCRIPT_DIR}/host/juno_monitor.py" "\$@"
 EOF
@@ -551,6 +674,18 @@ case "\${JUNO_HARDWARE_PROFILE:-full_victus}" in
         export GSK_RENDERER="\${GSK_RENDERER:-ngl}"
         ;;
 esac
+
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "\$_vf" ]] || continue
+    _v="\$(tr '[:upper:]' '[:lower:]' < "\$_vf" 2>/dev/null || true)"
+    [[ "\$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "\$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "\$_juno_intel" -eq 1 && "\$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="\${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+fi
 
 exec /usr/bin/python3 -B "${SCRIPT_DIR}/host/juno_devifer.py" "\$@"
 EOF
@@ -633,6 +768,18 @@ if [[ "$#" -eq 0 || "${1:-}" == "--daemon" ]]; then
         echo "[juno-shell-launch] juno-shell-ui is already running; skipping duplicate launch." >&2
         exit 0
     fi
+fi
+
+# Hybrid Intel (0x8086) + NVIDIA (0x10de) PRIME stability: prevent WebKit DMA-BUF boot dropouts
+_juno_intel=0; _juno_nvidia=0
+for _vf in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "$_vf" ]] || continue
+    _v="$(tr '[:upper:]' '[:lower:]' < "$_vf" 2>/dev/null || true)"
+    [[ "$_v" == "0x8086" ]] && _juno_intel=1
+    [[ "$_v" == "0x10de" ]] && _juno_nvidia=1
+done
+if [[ "$_juno_intel" -eq 1 && "$_juno_nvidia" -eq 1 ]]; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
 fi
 
 exec /usr/local/bin/juno-shell-ui "$@"
@@ -739,6 +886,10 @@ PY
             NIRI_UPDATED=1
             log_info "Updated Print screenshot binding in ${NIRI_CFG} to save timestamped PNGs in ~/Pictures/Screenshots"
         fi
+        if [[ -x /usr/local/lib/juno/configure-hybrid-igpu.sh ]]; then
+            /usr/local/lib/juno/configure-hybrid-igpu.sh --niri-config "$NIRI_CFG" || true
+            NIRI_UPDATED=1
+        fi
         if [[ "$NIRI_UPDATED" -eq 1 && "$(id -u)" -eq 0 && "$TARGET_USER" != "root" ]]; then
             chown "${TARGET_USER}:${TARGET_GROUP}" "$NIRI_CFG"
         fi
@@ -808,8 +959,8 @@ PY
         local marker="# >>> juno-tty1-niri-session >>>"
         mkdir -p "$(dirname "$pfile")"
         if [[ -f "$pfile" ]] && grep -Fq "$marker" "$pfile" 2>/dev/null; then
-            if grep -Fq "JUNO_NIRI_STARTING" "$pfile" 2>/dev/null; then
-                log_info "tty1 niri-session autostart (loop-guarded) already present in ${pfile}"
+            if grep -Fq "JUNO_NIRI_STARTING" "$pfile" 2>/dev/null && grep -Fq "configure-hybrid-igpu.sh" "$pfile" 2>/dev/null; then
+                log_info "tty1 niri-session autostart (loop-guarded + hybrid-iGPU check) already present in ${pfile}"
                 return 0
             fi
             local tmp_p="${pfile}.juno.tmp"
@@ -819,6 +970,7 @@ PY
                     print "# Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)"
                     print "if [ -z \"${WAYLAND_DISPLAY:-}\" ] && [ -z \"${JUNO_NIRI_STARTING:-}\" ] && [ \"$(tty 2>/dev/null)\" = \"/dev/tty1\" ]; then"
                     print "    export JUNO_NIRI_STARTING=1"
+                    print "    [ -x /usr/local/lib/juno/configure-hybrid-igpu.sh ] && /usr/local/lib/juno/configure-hybrid-igpu.sh --niri-config \"$HOME/.config/niri/config.kdl\" >/dev/null 2>&1 || true"
                     print "    exec niri-session"
                     print "fi"
                     print "# <<< juno-tty1-niri-session <<<"
@@ -831,7 +983,7 @@ PY
             if [[ -n "$powner" ]]; then
                 chown "$powner" "$pfile" 2>/dev/null || true
             fi
-            log_info "Upgraded tty1 niri-session autostart block with JUNO_NIRI_STARTING guard in ${pfile}"
+            log_info "Upgraded tty1 niri-session autostart block with loop guard + hybrid-iGPU hook in ${pfile}"
             return 0
         fi
         if [[ ! -f "$pfile" ]]; then
@@ -848,6 +1000,7 @@ EOF
 # Auto-start niri Wayland session strictly on local tty1 (never over SSH, tty2+, or nested niri-session bash -l)
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${JUNO_NIRI_STARTING:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
     export JUNO_NIRI_STARTING=1
+    [ -x /usr/local/lib/juno/configure-hybrid-igpu.sh ] && /usr/local/lib/juno/configure-hybrid-igpu.sh --niri-config "$HOME/.config/niri/config.kdl" >/dev/null 2>&1 || true
     exec niri-session
 fi
 # <<< juno-tty1-niri-session <<<

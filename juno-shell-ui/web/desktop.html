@@ -90,27 +90,124 @@
     }
     #nightLightOverlay.active { opacity: 1; }
 
-    /* Open Atmospheric Desktop Canvas + Centered Mond Clock */
+    /* Open Atmospheric Desktop Canvas + Lockable Studio Desktop Clock Widget */
     #desktop {
       position: fixed;
       inset: 0;
       z-index: 3;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding-bottom: 40px;
+      display: block;
+    }
+
+    .clock-snap-guide {
+      position: fixed;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 12;
+      transition: opacity 120ms ease;
+    }
+    .clock-snap-guide.active { opacity: 0.72; }
+    #clockSnapV {
+      top: 0; bottom: 0; left: 50%; width: 1px;
+      background: linear-gradient(180deg, transparent 0%, var(--accent) 25%, var(--accent) 75%, transparent 100%);
+    }
+    #clockSnapH {
+      left: 0; right: 0; top: 50%; height: 1px;
+      background: linear-gradient(90deg, transparent 0%, var(--accent) 25%, var(--accent) 75%, transparent 100%);
     }
 
     .mond-clock {
       --clock-ink: var(--text);
       --clock-muted: var(--muted);
       --clock-shadow: none;
+      --clock-scale: 1;
+      --clock-radius: 18px;
+      --clock-bw: 0.8px;
+      --clock-bop: 0.22;
+      position: fixed;
+      left: 50%;
+      top: 34%;
+      transform: translate(-50%, -50%) scale(var(--clock-scale));
+      transform-origin: center center;
       text-align: center;
       pointer-events: none;
       max-width: 92vw;
-      transition: opacity 0.25s ease, color 0.22s ease, text-shadow 0.22s ease;
+      padding: 18px 28px;
+      border-radius: var(--clock-radius);
+      border: 0px solid transparent;
+      background: transparent;
+      transition: opacity 0.25s ease, color 0.22s ease, text-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
       text-shadow: var(--clock-shadow);
+      z-index: 5;
     }
+    .mond-clock.surface-glass {
+      background: var(--glass-bg);
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    }
+    .mond-clock.surface-blur {
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+    }
+    body.theme-sill .mond-clock.surface-blur {
+      background: rgba(255, 255, 255, 0.34);
+    }
+    .mond-clock.surface-transparent {
+      background: transparent;
+      box-shadow: none;
+    }
+    .mond-clock.has-border {
+      border-width: var(--clock-bw);
+      border-style: solid;
+      border-color: rgba(255, 255, 255, var(--clock-bop));
+    }
+    body.theme-sill .mond-clock.has-border {
+      border-color: rgba(16, 32, 51, var(--clock-bop));
+    }
+    .mond-clock.orient-vertical {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 22px 24px;
+    }
+    .mond-clock.orient-vertical .mond-time {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-size: clamp(28px, 3.6vw, 48px);
+      line-height: 1.04;
+      letter-spacing: 0.14em;
+      text-indent: 0.14em;
+      font-weight: 300;
+    }
+    .mond-clock.orient-vertical .mond-weekday {
+      font-size: clamp(12px, 1.3vw, 16px);
+      letter-spacing: 0.34em;
+      margin-bottom: 4px;
+    }
+    .mond-clock.orient-vertical .mond-date {
+      font-size: 11px;
+      margin-bottom: 8px;
+    }
+    .mond-clock.edit-active {
+      pointer-events: auto;
+      cursor: grab;
+      outline: 1.25px dashed var(--accent);
+      outline-offset: 4px;
+    }
+    .mond-clock.edit-active.dragging { cursor: grabbing; }
+    .clock-edit-bar {
+      display: none;
+      position: fixed;
+      left: 50%;
+      top: 22px;
+      transform: translateX(-50%);
+      z-index: 45;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+    .clock-edit-bar.open { display: inline-flex; }
     .mond-clock.hidden,
     .mond-clock.overlay-dim { opacity: 0; }
     .mond-clock.clock-ink-dark {
@@ -241,7 +338,13 @@
   <div id="nightLightOverlay" aria-hidden="true"></div>
 
   <main id="desktop" aria-label="Juno OS Desktop">
-    <div class="mond-clock" id="mondClock">
+    <div id="clockSnapV" class="clock-snap-guide" aria-hidden="true"></div>
+    <div id="clockSnapH" class="clock-snap-guide" aria-hidden="true"></div>
+    <div id="clockEditBar" class="clock-edit-bar glass-strong" role="toolbar" aria-label="Clock Placement">
+      <button type="button" class="pill-btn" id="btnClockCenter">Center</button>
+      <button type="button" class="pill-btn primary" id="btnClockLockDone">Lock</button>
+    </div>
+    <div class="mond-clock surface-transparent" id="mondClock">
       <div class="mond-weekday" id="mondWeekday">MONDAY</div>
       <div class="mond-date" id="mondDate">28 DECEMBER 2026</div>
       <div class="mond-time" id="mondTime">16:51</div>
@@ -260,6 +363,7 @@
       </button>
       <div class="ctx-submenu glass-strong" id="ctxDisplaySubmenu" role="menu">
         <button type="button" class="ctx-item" data-display="toggle-clock"><i data-icon="clock"></i><span>Desktop Clock</span><span class="ctx-check" id="chkClock">On</span></button>
+        <button type="button" class="ctx-item" data-display="edit-clock"><i data-icon="move"></i><span>Move Clock</span></button>
         <div class="ctx-sep"></div>
         <button type="button" class="ctx-item" data-display="dock-bottom"><i data-icon="panel-bottom"></i><span>Dock Bottom</span><span class="ctx-check" id="chkDockBottom">●</span></button>
         <button type="button" class="ctx-item" data-display="dock-top"><i data-icon="panel-top"></i><span>Dock Top</span><span class="ctx-check" id="chkDockTop"></span></button>
@@ -279,6 +383,7 @@
   <script src="shared/themes.js"></script>
   <script src="shared/icons.js"></script>
   <script src="shared/optics.js"></script>
+  <script src="shared/juno-sounds.js"></script>
   <script>
     window.junoRenderIcons();
 
@@ -381,13 +486,36 @@
       ov.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
     })();
 
+    let fxW = window.innerWidth || 1280;
+    let fxH = window.innerHeight || 720;
+
     function resizeFx() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      fxCanvas.width = Math.max(320, Math.round(window.innerWidth * dpr));
-      fxCanvas.height = Math.max(240, Math.round(window.innerHeight * dpr));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      fxW = Math.max(320, Math.round(window.innerWidth || 1280));
+      fxH = Math.max(240, Math.round(window.innerHeight || 720));
+      fxCanvas.width = Math.max(320, Math.floor(fxW * dpr));
+      fxCanvas.height = Math.max(240, Math.floor(fxH * dpr));
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     window.addEventListener('resize', resizeFx);
     resizeFx();
+
+    /* Edge-to-edge wave helper: iterates integer segments 0..N so x=0 and x=w always land
+     * cleanly on the left/right edges at 1920x1080 (16:9) and fractional DPR with zero right-edge clip. */
+    function drawEdgeToEdgeWave(ctx, w, h, baseY, amp, freqCycles, phase, fillStyle, segments = 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let i = 0; i <= segments; i++) {
+        const u = i / segments;
+        const x = u * w;
+        const y = baseY + Math.sin(u * Math.PI * freqCycles + phase) * amp;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
 
     function seedParticles() {
       const t = window.JUNO_THEMES[shellState.theme] || window.JUNO_THEMES.sill;
@@ -464,17 +592,17 @@
       drawWithAlpha('horizon', () => {
         const cols = ['#0b4c85', '#0b72a8', '#b9d3ee'];
         cols.forEach((hex, idx) => {
-          fxCtx.beginPath();
           const baseY = h * (0.64 + idx * 0.10);
-          fxCtx.moveTo(0, h);
-          for (let x = 0; x <= w; x += Math.max(24, w / 28)) {
-            const y = baseY + Math.sin((x / w) * Math.PI * (2.1 + idx * 0.4) + fxTime * (0.5 + idx * 0.18) + idx) * (18 + idx * 7);
-            fxCtx.lineTo(x, y);
-          }
-          fxCtx.lineTo(w, h);
-          fxCtx.closePath();
-          fxCtx.fillStyle = window.junoHexAlpha(hex, 0.11 + idx * 0.035);
-          fxCtx.fill();
+          drawEdgeToEdgeWave(
+            fxCtx,
+            w,
+            h,
+            baseY,
+            18 + idx * 7,
+            2.1 + idx * 0.4,
+            fxTime * (0.5 + idx * 0.18) + idx,
+            window.junoHexAlpha(hex, 0.11 + idx * 0.035)
+          );
         });
       });
 
@@ -616,11 +744,24 @@
           const cy = h * (0.26 + idx * 0.25 + Math.cos(fxTime * 0.18 + idx) * 0.05);
           const rx = Math.max(w, h) * 0.42;
           const g = fxCtx.createRadialGradient(cx, cy, 8, cx, cy, rx);
-          g.addColorStop(0, window.junoHexAlpha(hex, 0.26));
+          g.addColorStop(0, window.junoHexAlpha(hex, 0.24));
           g.addColorStop(1, window.junoHexAlpha(hex, 0));
           fxCtx.fillStyle = g;
           fxCtx.beginPath(); fxCtx.arc(cx, cy, rx, 0, Math.PI * 2); fxCtx.fill();
         });
+        for (let layer = 0; layer < 3; layer++) {
+          const baseY = h * (0.64 + layer * 0.09);
+          drawEdgeToEdgeWave(
+            fxCtx,
+            w,
+            h,
+            baseY,
+            18 + layer * 9,
+            2.4 + layer * 0.35,
+            fxTime * (0.45 + layer * 0.18) + layer * 1.6,
+            `rgba(90, 95, 214, ${(0.12 - layer * 0.025).toFixed(3)})`
+          );
+        }
       });
     }
 
@@ -798,7 +939,7 @@
     }
 
     function drawStaticBackdropFrame() {
-      const w = fxCanvas.width, h = fxCanvas.height;
+      const w = fxW, h = fxH;
       fxCtx.clearRect(0, 0, w, h);
       if (effectiveDynamicMode() === 'cycle_24h') {
         const cyc = window.junoSample24hCycle();
@@ -847,7 +988,7 @@
           fxRafId = 0;
         }
         if (!isAnimatedMode) {
-          fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+          fxCtx.clearRect(0, 0, fxW, fxH);
         }
       }
     }
@@ -879,7 +1020,7 @@
       const dtScale = lastDraw ? Math.min(2.2, (ts - lastDraw) / 33) : 1.0;
       lastDraw = ts;
 
-      const w = fxCanvas.width, h = fxCanvas.height;
+      const w = fxW, h = fxH;
       fxCtx.clearRect(0, 0, w, h);
       fxTime += 0.018 * dtScale;
 
@@ -990,17 +1131,17 @@
         });
       } else if (mode === 'waves') {
         [t.glow, t.accent, t.prompt].forEach((hex, idx) => {
-          fxCtx.beginPath();
           const baseY = h * (0.64 + idx * 0.11);
-          fxCtx.moveTo(0, h);
-          for (let x = 0; x <= w; x += Math.max(24, w / 28)) {
-            const y = baseY + Math.sin((x / w) * Math.PI * (2.2 + idx * 0.5) + fxTime * (0.6 + idx * 0.2) + idx) * (20 + idx * 8);
-            fxCtx.lineTo(x, y);
-          }
-          fxCtx.lineTo(w, h);
-          fxCtx.closePath();
-          fxCtx.fillStyle = window.junoHexAlpha(hex, 0.10 + idx * 0.04);
-          fxCtx.fill();
+          drawEdgeToEdgeWave(
+            fxCtx,
+            w,
+            h,
+            baseY,
+            20 + idx * 8,
+            2.2 + idx * 0.5,
+            fxTime * (0.6 + idx * 0.2) + idx,
+            window.junoHexAlpha(hex, 0.10 + idx * 0.04)
+          );
         });
         fxParticles.forEach((p) => {
           p.y -= 0.0003;
@@ -1021,22 +1162,133 @@
       fxRafId = requestAnimationFrame(stepFx);
     }
 
+    let clockWidget = {
+      surface: 'transparent',
+      borderEnabled: false,
+      borderWidthPx: 0.8,
+      borderOpacity: 22,
+      borderRadiusPx: 18,
+      fontFamily: 'Inter',
+      orientation: 'horizontal',
+      scale: 100,
+      xPct: 50,
+      yPct: 34,
+      locked: true,
+      showDate: true,
+      showSeconds: false
+    };
+    let clockEditMode = false;
+
+    function applyClockWidgetStyle() {
+      const el = document.getElementById('mondClock');
+      const bar = document.getElementById('clockEditBar');
+      if (!el) return;
+      el.classList.remove('surface-glass', 'surface-blur', 'surface-transparent', 'has-border', 'orient-vertical', 'edit-active');
+      const surf = ['glass', 'blur', 'transparent'].includes(clockWidget.surface) ? clockWidget.surface : 'transparent';
+      el.classList.add(`surface-${surf}`);
+      if (clockWidget.borderEnabled) el.classList.add('has-border');
+      if (clockWidget.orientation === 'vertical') el.classList.add('orient-vertical');
+      const canDrag = clockEditMode || !clockWidget.locked;
+      if (canDrag) el.classList.add('edit-active');
+      if (bar) bar.classList.toggle('open', Boolean(clockEditMode));
+
+      el.style.left = `${Math.max(4, Math.min(96, Number(clockWidget.xPct || 50)))}%`;
+      el.style.top = `${Math.max(4, Math.min(92, Number(clockWidget.yPct || 34)))}%`;
+      el.style.setProperty('--clock-scale', String((Math.max(60, Math.min(170, Number(clockWidget.scale || 100))) / 100).toFixed(3)));
+      el.style.setProperty('--clock-radius', `${Math.max(0, Math.min(36, Number(clockWidget.borderRadiusPx || 18)))}px`);
+      el.style.setProperty('--clock-bw', `${Math.max(0.5, Math.min(3, Number(clockWidget.borderWidthPx || 0.8)))}px`);
+      el.style.setProperty('--clock-bop', String((Math.max(0, Math.min(100, Number(clockWidget.borderOpacity || 22))) / 100).toFixed(2)));
+      const fam = String(clockWidget.fontFamily || 'Inter').trim();
+      el.style.fontFamily = fam ? `"${fam.replace(/"/g, '')}", "Inter", sans-serif` : '';
+      const dateEl = document.getElementById('mondDate');
+      if (dateEl) dateEl.style.display = clockWidget.showDate === false ? 'none' : '';
+    }
+
     function updateClock() {
       const now = new Date();
       const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
       const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
       const h24 = now.getHours();
       const mm = String(now.getMinutes()).padStart(2, '0');
-      let timeStr = `${String(h24).padStart(2, '0')}:${mm}`;
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      let hhStr = String(h24).padStart(2, '0');
+      let suffix = '';
       if (shellState.timeFormat === '12h') {
-        const p = h24 >= 12 ? 'PM' : 'AM';
-        const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-        timeStr = `${h12}:${mm} ${p}`;
+        suffix = h24 >= 12 ? ' PM' : ' AM';
+        hhStr = String(h24 % 12 === 0 ? 12 : h24 % 12);
       }
       document.getElementById('mondWeekday').textContent = days[now.getDay()];
       document.getElementById('mondDate').textContent = `${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()}`;
-      document.getElementById('mondTime').textContent = timeStr;
+      const timeEl = document.getElementById('mondTime');
+      if (clockWidget.orientation === 'vertical') {
+        timeEl.innerHTML = `<span>${hhStr}</span><span>${mm}</span>` + (clockWidget.showSeconds ? `<span style="font-size:0.5em;opacity:0.7;">${ss}</span>` : '');
+      } else {
+        timeEl.textContent = `${hhStr}:${mm}${clockWidget.showSeconds ? ':' + ss : ''}${suffix}`;
+      }
     }
+
+    (function bindClockDrag() {
+      const el = document.getElementById('mondClock');
+      const snapV = document.getElementById('clockSnapV');
+      const snapH = document.getElementById('clockSnapH');
+      let dragging = false;
+
+      el.addEventListener('pointerdown', (ev) => {
+        if (clockWidget.locked && !clockEditMode) return;
+        ev.stopPropagation();
+        dragging = true;
+        el.classList.add('dragging');
+        el.setPointerCapture(ev.pointerId);
+      });
+      el.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        let xPct = (ev.clientX / Math.max(1, window.innerWidth)) * 100;
+        let yPct = (ev.clientY / Math.max(1, window.innerHeight)) * 100;
+        const nearV = Math.abs(xPct - 50) < 2.2;
+        const nearH = Math.abs(yPct - 50) < 2.2;
+        if (nearV) xPct = 50;
+        if (nearH) yPct = 50;
+        if (snapV) snapV.classList.toggle('active', nearV);
+        if (snapH) snapH.classList.toggle('active', nearH);
+        clockWidget.xPct = Math.round(Math.max(6, Math.min(94, xPct)) * 100) / 100;
+        clockWidget.yPct = Math.round(Math.max(6, Math.min(90, yPct)) * 100) / 100;
+        applyClockWidgetStyle();
+      });
+      const finishDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        el.classList.remove('dragging');
+        if (snapV) snapV.classList.remove('active');
+        if (snapH) snapH.classList.remove('active');
+        window.junoPostShell({
+          action: 'updateClockWidget',
+          patch: { xPct: clockWidget.xPct, yPct: clockWidget.yPct }
+        });
+      };
+      el.addEventListener('pointerup', finishDrag);
+      el.addEventListener('pointercancel', finishDrag);
+
+      document.getElementById('btnClockCenter').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        clockWidget.xPct = 50;
+        clockWidget.yPct = 34;
+        applyClockWidgetStyle();
+        window.junoPostShell({ action: 'updateClockWidget', patch: { xPct: 50, yPct: 34 } });
+      });
+      document.getElementById('btnClockLockDone').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        clockEditMode = false;
+        clockWidget.locked = true;
+        applyClockWidgetStyle();
+        window.junoPostShell({ action: 'updateClockWidget', patch: { locked: true, xPct: clockWidget.xPct, yPct: clockWidget.yPct } });
+      });
+    })();
+
+    window.__junoSetClockEditMode = function (enabled) {
+      clockEditMode = Boolean(enabled);
+      if (clockEditMode) clockWidget.locked = false;
+      applyClockWidgetStyle();
+    };
 
     function applyMediaWallpaper() {
       const box = document.getElementById('mediaWallpaper');
@@ -1140,12 +1392,18 @@
     window.__junoSyncState = function (payload) {
       const next = (payload && payload.state) || {};
       const nextBg = (payload && payload.background) || null;
+      const nextClock = (payload && payload.clockWidget) || null;
+      if (window.JunoSounds) window.JunoSounds.syncFromPayload(payload);
       const themeChanged = next.theme && next.theme !== shellState.theme;
       const wpModeChanged = next.wallpaperMode && next.wallpaperMode !== shellState.wallpaperMode;
       const photoChanged = typeof next.photoUrl === 'string' && next.photoUrl !== shellState.photoUrl;
       shellState = Object.assign({}, shellState, next);
       if (nextBg) {
         bgState = Object.assign({}, bgState, nextBg);
+      }
+      if (nextClock) {
+        clockWidget = Object.assign({}, clockWidget, nextClock);
+        if (clockWidget.locked) clockEditMode = false;
       }
 
       const bgSig = JSON.stringify({
@@ -1189,11 +1447,12 @@
       }
       applyGrain();
       applyDisplayUI();
+      applyClockWidgetStyle();
       updateClock();
       if (themeChanged || wpModeChanged || bgChanged || fxParticles.length === 0) seedParticles();
       if (shellState.isCompact || shellState.backgroundMotion === 'off') {
         if (eff === 'theme' || eff === 'cycle_24h') drawStaticBackdropFrame();
-        else fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+        else fxCtx.clearRect(0, 0, fxW, fxH);
       }
       ensureDesktopLoop();
 
@@ -1252,10 +1511,14 @@
       ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 280)}px`;
       document.getElementById('ctxDisplaySubmenu').classList.toggle('flip-left', e.clientX > window.innerWidth - 400);
       ctxMenu.classList.add('open');
+      if (window.JunoSounds) window.JunoSounds.playGlassPanelOpen();
     });
 
     document.getElementById('desktop').addEventListener('click', () => {
-      ctxMenu.classList.remove('open');
+      if (ctxMenu.classList.contains('open')) {
+        ctxMenu.classList.remove('open');
+        if (window.JunoSounds) window.JunoSounds.playGlassPanelClose();
+      }
       window.junoPostShell({ action: 'hidePanel' });
       window.junoPostShell({ action: 'hideSearch' });
       window.junoPostShell({ action: 'hideApps' });
@@ -1290,6 +1553,8 @@
         const act = item.dataset.display;
         if (act === 'toggle-clock') {
           window.junoPostShell({ action: 'updateSettings', patch: { showDesktopClock: !shellState.showDesktopClock } });
+        } else if (act === 'edit-clock') {
+          window.__junoSetClockEditMode(true);
         } else if (act.startsWith('dock-')) {
           window.junoPostShell({ action: 'updateSettings', patch: { dockEdge: act.slice(5) } });
         }
@@ -1299,8 +1564,9 @@
     // Init default airy Window Sill look immediately before host sync arrives
     window.junoApplyTheme('sill');
     seedParticles();
+    applyClockWidgetStyle();
     updateClock();
-    setInterval(updateClock, 10000);
+    setInterval(updateClock, 1000);
     // Periodic circadian update: 60s static update on Celeron Compact, 45s throttled optical snapshot on Full/VM
     setInterval(() => {
       if (desktopPaused || effectiveDynamicMode() !== 'cycle_24h') return;

@@ -282,6 +282,7 @@ def launch_app(target: str, arg: str = "") -> tuple[bool, str]:
     if key in ("files", "explorer"):
         home = str(Path.home())
         for cmd in (
+            ["juno-files", home],
             ["thunar", home],
             ["nautilus", home],
             ["pcmanfm", home],

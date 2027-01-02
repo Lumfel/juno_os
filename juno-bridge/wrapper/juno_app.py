@@ -255,11 +255,41 @@ def _source_hardware_profile_env() -> None:
             break
 
 
+def _detect_hybrid_intel_nvidia_gpu(drm_root: Path = Path("/sys/class/drm")) -> bool:
+    override = os.environ.get("JUNO_HYBRID_GPU", "").strip().lower()
+    if override in ("1", "true", "yes"):
+        return True
+    if override in ("0", "false", "no"):
+        return False
+    if not drm_root.is_dir():
+        return False
+    has_intel = False
+    has_nvidia = False
+    try:
+        for entry in drm_root.iterdir():
+            if not entry.name.startswith("card") or "-" in entry.name:
+                continue
+            vf = entry / "device" / "vendor"
+            if not vf.is_file():
+                continue
+            v = vf.read_text(encoding="utf-8", errors="ignore").strip().lower()
+            if v == "0x8086":
+                has_intel = True
+            elif v == "0x10de":
+                has_nvidia = True
+            if has_intel and has_nvidia:
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) -> int:
     # Profile-aware GTK4 + WebKitGTK 6.0 Wayland renderer defaults (ngl replaces removed old gl)
     _source_hardware_profile_env()
     os.environ.setdefault("GTK_A11Y", "none")
     is_vbox = cfg.is_virtualbox or os.environ.get("JUNO_HARDWARE_PROFILE", "").strip().lower() == "virtualbox"
+    is_hybrid = _detect_hybrid_intel_nvidia_gpu()
     if os.environ.get("GSK_RENDERER", "").strip().lower() == "gl":
         os.environ["GSK_RENDERER"] = "ngl"
     if is_vbox:
@@ -269,6 +299,8 @@ def launch_webkit_window(spec: AppViewSpec, cfg: BridgeRuntimeConfig, url: str) 
         os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
     else:
         os.environ.setdefault("GSK_RENDERER", "ngl")
+        if is_hybrid:
+            os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
         if cfg.is_compact:
             os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
 

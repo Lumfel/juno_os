@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Files</title>
+  <link rel="stylesheet" href="shared/glass.css" />
+  <style>
+    /* Frosted Liquid Glass File Manager (Phase 6.5 — Style Only, Preserving 2-Pane Layout)
+     * Soft translucent glass shell, luminous 1px inner edge highlight, top-to-bottom frosted
+     * luminance fade on elevated inner surfaces, unified 1.5px minimal SVG glass icon tiles,
+     * zero unnecessary labels, strict optical symmetry. */
+    :root {
+      --fm-shell-bg: linear-gradient(165deg, rgba(247, 251, 255, 0.94) 0%, rgba(232, 241, 250, 0.88) 100%);
+      --fm-sidebar-bg: linear-gradient(180deg, rgba(240, 246, 253, 0.86) 0%, rgba(226, 236, 247, 0.72) 100%);
+      --fm-header-bg: linear-gradient(180deg, rgba(252, 254, 255, 0.88) 0%, rgba(242, 248, 254, 0.74) 100%);
+      --fm-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(242, 248, 254, 0.44) 100%);
+      --fm-card-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 253, 0.68) 100%);
+      --fm-inner-hl: rgba(255, 255, 255, 0.62);
+      --fm-tile-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(226, 237, 249, 0.42) 100%);
+      --fm-tile-border: rgba(16, 32, 51, 0.13);
+      --fm-tile-hl: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--fm-shell-bg) !important;
+      color: var(--text);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      box-shadow: inset 0 0 0 1px var(--fm-inner-hl);
+    }
+
+    /* Integrated Header Bar — Optically Balanced Left Nav / Center Breadcrumb / Right Actions */
+    .fm-header {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--fm-header-bg);
+      border-bottom: 0.8px solid var(--border);
+      box-shadow: inset 0 1px 0 var(--fm-inner-hl);
+      flex-shrink: 0;
+    }
+
+    .fm-nav-group,
+    .fm-act-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .fm-tool-btn {
+      height: 30px;
+      min-width: 30px;
+      padding: 0 9px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--fm-card-bg);
+      box-shadow: inset 0 1px 0 var(--fm-inner-hl);
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+    }
+    .fm-tool-btn:hover {
+      background: var(--fm-card-hover);
+      border-color: var(--border-strong);
+    }
+    .fm-tool-btn:disabled {
+      opacity: 0.36;
+      cursor: default;
+    }
+    .fm-tool-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .fm-tool-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--brand-ink);
+      box-shadow: none;
+      padding: 0 12px;
+    }
+    .fm-tool-btn.primary:hover {
+      filter: brightness(1.06);
+    }
+
+    .fm-crumbs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--fm-card-bg);
+      box-shadow: inset 0 1px 0 var(--fm-inner-hl);
+      overflow-x: auto;
+    }
+    .fm-crumbs::-webkit-scrollbar { display: none; }
+    .fm-crumb {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 6px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 140ms ease, background-color 140ms ease;
+    }
+    .fm-crumb:hover { background: var(--pane-hover); color: var(--text); }
+    .fm-crumb.current { color: var(--text); font-weight: 600; }
+    .fm-crumb-sep { color: var(--muted); opacity: 0.48; font-size: 10.5px; }
+
+    .fm-search {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      width: 158px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 0.8px solid var(--border);
+      background: var(--fm-card-bg);
+      color: var(--muted);
+    }
+    .fm-search input {
+      width: 100%;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      outline: none;
+      color: var(--text);
+      font-size: 11.5px;
+    }
+    .fm-search input::placeholder { color: var(--muted); }
+
+    /* Preserved Existing 2-Pane Structural Layout (Sidebar | Main Pane) */
+    .explorer-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 204px 1fr;
+    }
+
+    .explorer-side {
+      padding: 14px 12px;
+      border-right: 0.8px solid var(--border);
+      background: var(--fm-sidebar-bg);
+      box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+
+    .side-divider {
+      height: 0.8px;
+      background: var(--border);
+      margin: 8px 6px;
+    }
+
+    .exp-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 12px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: left;
+      transition: background 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+    }
+    .exp-nav:hover {
+      background: var(--fm-card-bg);
+      border-color: var(--border);
+    }
+    .exp-nav.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .exp-nav-l {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .exp-nav-lbl {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .usb-eject-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 0.8px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .usb-eject-btn:hover {
+      background: var(--pane-hover);
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    /* Unified Theme-Adaptive Minimal Glass Icon Tiles (1.5px SVG stroke) */
+    .juno-glass-tile {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--fm-tile-bg);
+      border: 0.8px solid var(--fm-tile-border);
+      box-shadow: var(--fm-tile-hl);
+      color: var(--accent-text);
+      transition: transform 150ms ease-out, border-color 150ms ease-out;
+    }
+    .juno-glass-tile.fg-tone-folder,
+    .juno-glass-tile.fg-tone-home,
+    .juno-glass-tile.fg-tone-juno {
+      color: var(--accent-text);
+      background: linear-gradient(180deg, var(--accent-soft) 0%, rgba(255, 255, 255, 0.04) 100%);
+      border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+    }
+    .juno-glass-tile.fg-tone-pictures,
+    .juno-glass-tile.fg-tone-video,
+    .juno-glass-tile.fg-tone-music {
+      color: var(--term-prompt);
+    }
+    .juno-glass-tile.fg-tone-code,
+    .juno-glass-tile.fg-tone-archive,
+    .juno-glass-tile.fg-tone-usb,
+    .juno-glass-tile.fg-tone-drive {
+      color: var(--text);
+    }
+
+    /* Main Content Pane */
+    .explorer-content {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .explorer-main {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      gap: 12px;
+      align-content: start;
+    }
+    .explorer-main.view-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Elevated Inner Cards with Smooth Top-to-Bottom Frosted Luminance Fade */
+    .file-card {
+      padding: 14px 10px 12px;
+      border-radius: 14px;
+      border: 0.8px solid var(--border);
+      background: var(--fm-card-bg);
+      box-shadow: inset 0 1px 0 var(--fm-inner-hl);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out;
+    }
+    .file-card:hover {
+      background: var(--fm-card-hover);
+      border-color: var(--border-strong);
+    }
+    .file-card.selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .file-card-name {
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .explorer-main.view-list .file-card {
+      flex-direction: row;
+      justify-content: space-between;
+      text-align: left;
+      padding: 8px 12px;
+      border-radius: 12px;
+      gap: 12px;
+    }
+    .file-list-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .file-list-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 10.5px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      flex-shrink: 0;
+    }
+
+    /* Inline Selection Action Strip (only visible when an item is selected — zero idle clutter) */
+    .fm-action-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 16px;
+      border-top: 0.8px solid var(--border);
+      background: var(--fm-header-bg);
+      box-shadow: inset 0 1px 0 var(--fm-inner-hl);
+      flex-shrink: 0;
+    }
+    .fm-action-bar.open { display: flex; }
+    .fm-sel-name {
+      font-size: 11.5px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 240px;
+    }
+    .fm-inline-prompt {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-bottom: 0.8px solid var(--border);
+      background: var(--fm-header-bg);
+    }
+    .fm-inline-prompt.open { display: flex; }
+    .fm-inline-prompt input {
+      flex: 1;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 0.8px solid var(--border-strong);
+      background: var(--fm-card-bg);
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
+    }
+
+    /* Sliding Glass Local File Sharing Drawer (Restored Juno v2 280ms slide animation) */
+    #shareDrawer {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      bottom: 12px;
+      width: 296px;
+      border-radius: 16px;
+      padding: 16px;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--panel-hairline);
+      box-shadow: var(--shadow), inset 0 1px 0 var(--fm-inner-hl);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 20;
+    }
+    .share-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .share-qr-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--fm-card-bg);
+      border: 0.8px solid var(--border);
+      min-height: 176px;
+    }
+    .share-url {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      color: var(--accent-text);
+      word-break: break-all;
+      text-align: center;
+    }
+    .share-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    .fm-empty {
+      grid-column: 1 / -1;
+      padding: 48px 16px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .fm-toast {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--glass-strong-bg);
+      border: 0.8px solid var(--border-strong);
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+      z-index: 30;
+    }
+    .fm-toast.show { opacity: 1; }
+  </style>
+</head>
+<body class="theme-sill">
+  <header class="fm-header">
+    <div class="fm-nav-group">
+      <button type="button" class="fm-tool-btn" id="btnBack" title="Back" disabled><i data-icon="chevron-left" data-size="14"></i></button>
+      <button type="button" class="fm-tool-btn" id="btnUp" title="Up"><i data-icon="arrow-up" data-size="14"></i></button>
+    </div>
+
+    <nav class="fm-crumbs" id="fmCrumbs" aria-label="Path"></nav>
+
+    <div class="fm-act-group">
+      <div class="fm-search">
+        <i data-icon="search" data-size="13"></i>
+        <input id="fmSearch" type="text" placeholder="Filter" autocomplete="off" />
+      </div>
+      <button type="button" class="fm-tool-btn" id="btnViewToggle" title="Toggle Grid / List"><i data-icon="layout-grid" data-size="14"></i></button>
+      <button type="button" class="fm-tool-btn" id="btnShare" title="Local Share" data-sound="panel-open"><i data-icon="share" data-size="14"></i></button>
+      <button type="button" class="fm-tool-btn" id="btnTermHere" title="Terminal"><i data-icon="terminal" data-size="14"></i></button>
+      <button type="button" class="fm-tool-btn primary" id="btnNewFolder">New Folder</button>
+    </div>
+  </header>
+
+  <form class="fm-inline-prompt" id="inlinePromptForm">
+    <input id="inlinePromptInput" type="text" autocomplete="off" />
+    <button type="submit" class="fm-tool-btn primary" id="inlinePromptOk">Confirm</button>
+    <button type="button" class="fm-tool-btn" id="inlinePromptCancel">Cancel</button>
+  </form>
+
+  <div class="explorer-wrap">
+    <aside class="explorer-side" id="fmSidebar" aria-label="Places"></aside>
+
+    <section class="explorer-content">
+      <div class="explorer-main" id="fmMain"></div>
+
+      <div class="fm-action-bar" id="fmActionBar">
+        <span class="fm-sel-name" id="fmSelName"></span>
+        <div class="fm-act-group">
+          <button type="button" class="fm-tool-btn" id="btnActOpen">Open</button>
+          <button type="button" class="fm-tool-btn" id="btnActRename">Rename</button>
+          <button type="button" class="fm-tool-btn" id="btnActShareSel">Share</button>
+          <button type="button" class="fm-tool-btn" id="btnActBtSend">Bluetooth</button>
+          <button type="button" class="fm-tool-btn" id="btnActCopyPath">Copy Path</button>
+          <button type="button" class="fm-tool-btn" id="btnActTrash">Trash</button>
+        </div>
+      </div>
+
+      <aside id="shareDrawer" class="juno-slide-drawer" aria-label="Local File Sharing">
+        <div class="share-head">
+          <span>Local Share</span>
+          <button type="button" class="icon-btn" id="btnCloseShare" title="Close" data-sound="panel-close">×</button>
+        </div>
+        <div class="share-qr-box" id="shareQrBox"></div>
+        <div class="share-url" id="shareUrlText"></div>
+        <div class="share-actions">
+          <button type="button" class="fm-tool-btn primary" id="btnToggleLanShare" style="width:100%;">Start LAN Drop</button>
+          <button type="button" class="fm-tool-btn" id="btnBtSendDrawer" style="width:100%;">Send via Bluetooth</button>
+        </div>
+      </aside>
+    </section>
+  </div>
+
+  <div class="fm-toast" id="fmToast"></div>
+
+  <script src="shared/themes.js"></script>
+  <script src="shared/icons.js"></script>
+  <script src="shared/glass-icons.js"></script>
+  <script src="shared/qr.js"></script>
+  <script src="shared/juno-sounds.js"></script>
+  <script>
+    window.junoRenderIcons();
+
+    function postApp(payload) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.junoApp) {
+          window.webkit.messageHandlers.junoApp.postMessage(JSON.stringify(payload));
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    let fmState = {
+      listing: { path: '', parent: '', crumbs: [], entries: [] },
+      places: [],
+      usbDrives: [],
+      canBack: false,
+      viewMode: 'grid',
+      filter: '',
+      selectedPath: '',
+      share: { active: false, url: '', sharedFiles: [] },
+      promptMode: null
+    };
+
+    function applyFilesTheme(themeKey) {
+      const key = themeKey === 'glass_dynamic' ? 'sill' : (themeKey || 'sill');
+      const t = window.junoApplyTheme(key);
+      const r = document.documentElement.style;
+      if (t.light) {
+        r.setProperty('--fm-shell-bg', 'linear-gradient(165deg, rgba(247, 251, 255, 0.94) 0%, rgba(232, 241, 250, 0.88) 100%)');
+        r.setProperty('--fm-sidebar-bg', 'linear-gradient(180deg, rgba(240, 246, 253, 0.86) 0%, rgba(226, 236, 247, 0.72) 100%)');
+        r.setProperty('--fm-header-bg', 'linear-gradient(180deg, rgba(252, 254, 255, 0.88) 0%, rgba(242, 248, 254, 0.74) 100%)');
+        r.setProperty('--fm-card-bg', 'linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(242, 248, 254, 0.44) 100%)');
+        r.setProperty('--fm-card-hover', 'linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 253, 0.68) 100%)');
+        r.setProperty('--fm-inner-hl', 'rgba(255, 255, 255, 0.68)');
+        r.setProperty('--fm-tile-bg', 'linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(224, 236, 249, 0.46) 100%)');
+        r.setProperty('--fm-tile-border', 'rgba(16, 32, 51, 0.13)');
+        r.setProperty('--fm-tile-hl', 'inset 0 1px 0 rgba(255, 255, 255, 0.85)');
+      } else {
+        r.setProperty('--fm-shell-bg', `linear-gradient(165deg, ${window.junoHexAlpha(t.b, 0.95)} 0%, ${window.junoHexAlpha(t.a, 0.98)} 100%)`);
+        r.setProperty('--fm-sidebar-bg', `linear-gradient(180deg, ${window.junoHexAlpha(t.b, 0.64)} 0%, ${window.junoHexAlpha(t.a, 0.88)} 100%)`);
+        r.setProperty('--fm-header-bg', `linear-gradient(180deg, ${window.junoHexAlpha(t.c, 0.42)} 0%, ${window.junoHexAlpha(t.a, 0.84)} 100%)`);
+        r.setProperty('--fm-card-bg', 'linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 100%)');
+        r.setProperty('--fm-card-hover', 'linear-gradient(180deg, rgba(255, 255, 255, 0.135) 0%, rgba(255, 255, 255, 0.05) 100%)');
+        r.setProperty('--fm-inner-hl', 'rgba(255, 255, 255, 0.14)');
+        r.setProperty('--fm-tile-bg', 'linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 100%)');
+        r.setProperty('--fm-tile-border', 'rgba(255, 255, 255, 0.15)');
+        r.setProperty('--fm-tile-hl', 'inset 0 1px 0 rgba(255, 255, 255, 0.22)');
+      }
+      renderShareDrawer();
+    }
+
+    function selectedEntry() {
+      return (fmState.listing.entries || []).find((e) => e.path === fmState.selectedPath) || null;
+    }
+
+    function showToast(msg) {
+      if (!msg) return;
+      const el = document.getElementById('fmToast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function renderShareDrawer() {
+      const sh = fmState.share || {};
+      const qrBox = document.getElementById('shareQrBox');
+      const urlEl = document.getElementById('shareUrlText');
+      const btn = document.getElementById('btnToggleLanShare');
+      const isLight = document.body.classList.contains('theme-sill');
+      if (sh.active && sh.url) {
+        qrBox.innerHTML = window.junoRenderQrSvg(sh.url, {
+          size: 148,
+          fg: isLight ? '#102033' : '#0b0e1e',
+          bg: '#ffffff'
+        });
+        urlEl.textContent = sh.url;
+        btn.textContent = 'Stop LAN Drop';
+      } else {
+        qrBox.innerHTML = window.junoGlassIconTile('share', 48);
+        urlEl.textContent = '';
+        btn.textContent = 'Start LAN Drop';
+      }
+    }
+
+    function renderFiles() {
+      const curPath = fmState.listing.path || '';
+      document.getElementById('btnBack').disabled = !fmState.canBack;
+
+      // Breadcrumbs
+      const crumbsEl = document.getElementById('fmCrumbs');
+      const crumbs = fmState.listing.crumbs || [];
+      crumbsEl.innerHTML = crumbs.map((c, idx) =>
+        `<button type="button" class="fm-crumb${idx === crumbs.length - 1 ? ' current' : ''}" data-cpath="${esc(c.path)}">${esc(c.label)}</button>` +
+        (idx < crumbs.length - 1 ? '<span class="fm-crumb-sep">/</span>' : '')
+      ).join('');
+      crumbsEl.querySelectorAll('[data-cpath]').forEach((b) =>
+        b.addEventListener('click', () => postApp({ action: 'navigate', path: b.dataset.cpath }))
+      );
+
+      // Sidebar (Places + Removable USB Drives)
+      const sideEl = document.getElementById('fmSidebar');
+      let sideHtml = (fmState.places || []).map((pl) => `
+        <button type="button" class="exp-nav${pl.path === curPath ? ' active' : ''}" data-nav="${esc(pl.path)}">
+          <span class="exp-nav-l">
+            ${window.junoGlassIconTile(pl.icon, 26)}
+            <span class="exp-nav-lbl">${esc(pl.label)}</span>
+          </span>
+        </button>`).join('');
+
+      const usbs = fmState.usbDrives || [];
+      if (usbs.length) {
+        sideHtml += '<div class="side-divider"></div>';
+        sideHtml += usbs.map((u) => `
+          <div class="exp-nav${u.mountpoint && u.mountpoint === curPath ? ' active' : ''}" data-nav="${esc(u.mountpoint || '')}">
+            <span class="exp-nav-l">
+              ${window.junoGlassIconTile('usb', 26)}
+              <span class="exp-nav-lbl">${esc(u.name || u.device)}</span>
+            </span>
+            <button type="button" class="usb-eject-btn" data-eject="${esc(u.device)}" title="Safe Eject">⏏</button>
+          </div>`).join('');
+      }
+      sideEl.innerHTML = sideHtml;
+      sideEl.querySelectorAll('[data-nav]').forEach((el) => {
+        el.addEventListener('click', (ev) => {
+          if (ev.target.closest('[data-eject]')) return;
+          if (el.dataset.nav) postApp({ action: 'navigate', path: el.dataset.nav });
+        });
+      });
+      sideEl.querySelectorAll('[data-eject]').forEach((b) => {
+        b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          postApp({ action: 'ejectUsb', device: b.dataset.eject });
+        });
+      });
+
+      // Main File Grid / List
+      const mainEl = document.getElementById('fmMain');
+      mainEl.classList.toggle('view-list', fmState.viewMode === 'list');
+      const q = fmState.filter.trim().toLowerCase();
+      const items = (fmState.listing.entries || []).filter((e) => !q || e.name.toLowerCase().includes(q));
+      if (!items.length) {
+        mainEl.innerHTML = '<div class="fm-empty">Empty</div>';
+      } else if (fmState.viewMode === 'list') {
+        mainEl.innerHTML = items.map((item) => {
+          const kind = window.junoClassifyFileKind(item.name, item.isDir);
+          const sel = item.path === fmState.selectedPath ? ' selected' : '';
+          return `
+            <button type="button" class="file-card${sel}" data-fpath="${esc(item.path)}">
+              <span class="file-list-left">
+                ${window.junoGlassIconTile(kind, 28)}
+                <span class="file-card-name">${esc(item.name)}</span>
+              </span>
+              <span class="file-list-meta">
+                <span>${esc(item.modified)}</span>
+                <span>${esc(item.size)}</span>
+              </span>
+            </button>`;
+        }).join('');
+      } else {
+        mainEl.innerHTML = items.map((item) => {
+          const kind = window.junoClassifyFileKind(item.name, item.isDir);
+          const sel = item.path === fmState.selectedPath ? ' selected' : '';
+          return `
+            <button type="button" class="file-card${sel}" data-fpath="${esc(item.path)}">
+              ${window.junoGlassIconTile(kind, 42)}
+              <span class="file-card-name">${esc(item.name)}</span>
+            </button>`;
+        }).join('');
+      }
+
+      mainEl.querySelectorAll('.file-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          fmState.selectedPath = card.dataset.fpath;
+          renderFiles();
+        });
+        card.addEventListener('dblclick', () => {
+          postApp({ action: 'open', path: card.dataset.fpath });
+        });
+      });
+
+      const sel = selectedEntry();
+      const bar = document.getElementById('fmActionBar');
+      bar.classList.toggle('open', Boolean(sel));
+      document.getElementById('fmSelName').textContent = sel ? sel.name : '';
+      renderShareDrawer();
+    }
+
+    function openInlinePrompt(mode, placeholder, initialVal) {
+      fmState.promptMode = mode;
+      const form = document.getElementById('inlinePromptForm');
+      const inp = document.getElementById('inlinePromptInput');
+      inp.placeholder = placeholder;
+      inp.value = initialVal || '';
+      form.classList.add('open');
+      inp.focus();
+      inp.select();
+    }
+
+    function closeInlinePrompt() {
+      fmState.promptMode = null;
+      document.getElementById('inlinePromptForm').classList.remove('open');
+    }
+
+    document.getElementById('inlinePromptForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = document.getElementById('inlinePromptInput').value.trim();
+      if (!val) return;
+      if (fmState.promptMode === 'newFolder') {
+        postApp({ action: 'newFolder', name: val });
+      } else if (fmState.promptMode === 'rename' && fmState.selectedPath) {
+        postApp({ action: 'rename', path: fmState.selectedPath, newName: val });
+      }
+      closeInlinePrompt();
+    });
+    document.getElementById('inlinePromptCancel').addEventListener('click', closeInlinePrompt);
+
+    document.getElementById('btnBack').addEventListener('click', () => postApp({ action: 'back' }));
+    document.getElementById('btnUp').addEventListener('click', () => postApp({ action: 'up' }));
+    document.getElementById('fmSearch').addEventListener('input', (e) => {
+      fmState.filter = e.target.value || '';
+      renderFiles();
+    });
+    document.getElementById('btnViewToggle').addEventListener('click', () => {
+      fmState.viewMode = fmState.viewMode === 'grid' ? 'list' : 'grid';
+      document.getElementById('btnViewToggle').classList.toggle('active', fmState.viewMode === 'list');
+      renderFiles();
+    });
+    document.getElementById('btnNewFolder').addEventListener('click', () => openInlinePrompt('newFolder', 'Folder name'));
+    document.getElementById('btnTermHere').addEventListener('click', () => postApp({ action: 'openTerminal' }));
+
+    const drawer = document.getElementById('shareDrawer');
+    function setShareOpen(open) {
+      const want = Boolean(open);
+      const wasOpen = drawer.classList.contains('is-open');
+      drawer.classList.toggle('is-open', want);
+      drawer.classList.toggle('is-closing', !want);
+      document.getElementById('btnShare').classList.toggle('active', want);
+      if (want !== wasOpen && window.JunoSounds) {
+        if (want) window.JunoSounds.playGlassPanelOpen();
+        else window.JunoSounds.playGlassPanelClose();
+      }
+    }
+    document.getElementById('btnShare').addEventListener('click', () => setShareOpen(!drawer.classList.contains('is-open')));
+    document.getElementById('btnCloseShare').addEventListener('click', () => setShareOpen(false));
+    document.getElementById('btnToggleLanShare').addEventListener('click', () => {
+      if (fmState.share && fmState.share.active) {
+        postApp({ action: 'shareStop' });
+      } else {
+        const sel = selectedEntry();
+        postApp({ action: 'shareStart', files: sel && !sel.isDir ? [sel.path] : [] });
+      }
+    });
+    document.getElementById('btnBtSendDrawer').addEventListener('click', () => {
+      const sel = selectedEntry();
+      if (sel && !sel.isDir) postApp({ action: 'shareBluetooth', path: sel.path });
+      else showToast('Select a file first');
+    });
+
+    document.getElementById('btnActOpen').addEventListener('click', () => {
+      if (fmState.selectedPath) postApp({ action: 'open', path: fmState.selectedPath });
+    });
+    document.getElementById('btnActRename').addEventListener('click', () => {
+      const sel = selectedEntry();
+      if (sel) openInlinePrompt('rename', 'New name', sel.name);
+    });
+    document.getElementById('btnActShareSel').addEventListener('click', () => {
+      const sel = selectedEntry();
+      setShareOpen(true);
+      postApp({ action: 'shareStart', files: sel && !sel.isDir ? [sel.path] : [] });
+    });
+    document.getElementById('btnActBtSend').addEventListener('click', () => {
+      const sel = selectedEntry();
+      if (sel && !sel.isDir) postApp({ action: 'shareBluetooth', path: sel.path });
+    });
+    document.getElementById('btnActCopyPath').addEventListener('click', () => {
+      if (fmState.selectedPath) postApp({ action: 'copyPath', path: fmState.selectedPath });
+    });
+    document.getElementById('btnActTrash').addEventListener('click', () => {
+      if (fmState.selectedPath) {
+        postApp({ action: 'trash', path: fmState.selectedPath });
+        fmState.selectedPath = '';
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        postApp({ action: 'toggleHidden' });
+      } else if (e.key === 'Escape') {
+        closeInlinePrompt();
+        setShareOpen(false);
+      }
+    });
+
+    window.__junoApplyAppTheme = function (payload) {
+      if (payload && payload.theme) applyFilesTheme(payload.theme);
+    };
+    window.__junoFilesSync = function (payload) {
+      if (!payload) return;
+      if (payload.listing) fmState.listing = payload.listing;
+      if (Array.isArray(payload.places)) fmState.places = payload.places;
+      if (Array.isArray(payload.usbDrives)) fmState.usbDrives = payload.usbDrives;
+      if (typeof payload.canBack === 'boolean') fmState.canBack = payload.canBack;
+      if (payload.share) fmState.share = payload.share;
+      if (payload.toast) showToast(payload.toast);
+      renderFiles();
+    };
+
+    applyFilesTheme('sill');
+    postApp({ action: 'ready' });
+  </script>
+</body>
+</html>

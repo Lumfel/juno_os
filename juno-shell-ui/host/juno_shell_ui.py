@@ -40,6 +40,14 @@ def _log_startup(msg: str) -> None:
             pass
 if str(UI_ROOT) not in sys.path:
     sys.path.insert(0, str(UI_ROOT))
+_BRIDGE_ROOT = UI_ROOT.parent / "juno-bridge"
+if _BRIDGE_ROOT.is_dir() and str(_BRIDGE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BRIDGE_ROOT))
+
+try:
+    from daemon import hardware_api as _hw_api  # type: ignore[import-not-found]
+except Exception:  # pragma: no cover
+    _hw_api = None
 
 from host.alarms import (  # noqa: E402
     check_due_alarms,
@@ -68,7 +76,11 @@ from host.config import (  # noqa: E402
     ShellState,
     apply_renderer_env_defaults,
     expand_path,
+    load_app_theme_overrides,
+    load_clock_widget_config,
     load_shell_state,
+    save_app_theme_overrides,
+    save_clock_widget_config,
     save_shell_updates,
     sync_zen_theme_async,
 )
@@ -83,6 +95,7 @@ from host.juno_update import check_for_updates, get_update_status  # noqa: E402
 from host.niri_windows import (  # noqa: E402
     close_niri_window,
     focus_niri_window,
+    focus_or_raise_niri_window,
     minimize_niri_window,
     query_niri_windows,
     resolve_niri_binary,
@@ -481,6 +494,9 @@ def run_shell_daemon() -> int:
     state_box: dict[str, Any] = {
         "state": initial_state,
         "background": initial_bg,
+        "app_themes": load_app_theme_overrides(),
+        "clock_widget": load_clock_widget_config(),
+        "share_manager": _hw_api.EphemeralLanShareManager() if _hw_api is not None else None,
         "update_info": get_update_status(),
         "update_checking": False,
         "optics": build_default_optical_payload(
@@ -633,6 +649,8 @@ def run_shell_daemon() -> int:
                 "background": background_to_frontend(
                     state_box["background"], uri_scheme=JUNO_MEDIA_SCHEME
                 ),
+                "appThemes": state_box["app_themes"],
+                "clockWidget": state_box["clock_widget"],
                 "updateInfo": state_box["update_info"],
                 "updateChecking": state_box["update_checking"],
                 "optics": state_box["optics"],
@@ -1117,7 +1135,7 @@ def run_shell_daemon() -> int:
                 win.set_visible(False)
             return False
 
-        state_box["panel_hide_src"] = GLib.timeout_add(210, _finish_hide)
+        state_box["panel_hide_src"] = GLib.timeout_add(240, _finish_hide)
 
     def toggle_panel(subview: str | None = None) -> None:
         win = state_box["windows"].get("panel")
@@ -1258,6 +1276,8 @@ def run_shell_daemon() -> int:
                         "background": background_to_frontend(
                             state_box["background"], uri_scheme=JUNO_MEDIA_SCHEME
                         ),
+                        "appThemes": state_box["app_themes"],
+                        "clockWidget": state_box["clock_widget"],
                         "updateInfo": state_box["update_info"],
                         "updateChecking": state_box["update_checking"],
                         "optics": state_box["optics"],
@@ -1344,11 +1364,12 @@ def run_shell_daemon() -> int:
             if action == "focusWindow":
                 win_id = msg.get("id")
                 if isinstance(win_id, int):
+                    hide_panel()
+                    hide_apps()
+                    toggle_search(False)
+
                     def _focus() -> None:
-                        if win_id in state_box["minimized_windows"]:
-                            restore_niri_window(win_id, state_box["minimized_windows"])
-                        else:
-                            focus_niri_window(win_id)
+                        focus_or_raise_niri_window(win_id, state_box["minimized_windows"])
                         refresh_windows_async(force=True)
                     threading.Thread(target=_focus, daemon=True).start()
                 return
@@ -1777,6 +1798,118 @@ def run_shell_daemon() -> int:
                     push_toast(str(msg.get("title", "Juno OS")), str(msg.get("body", "")))
                 return
 
+            if action == "updateAppThemes":
+                patch = msg.get("patch", {})
+                if isinstance(patch, dict):
+                    state_box["app_themes"] = save_app_theme_overrides(patch)
+                    if "shell" in patch and str(patch["shell"]).strip().lower() != "follow":
+                        save_shell_updates({"theme": str(patch["shell"]).strip().lower()}, sync_bridge=True)
+                        reload_from_disk()
+                        return
+                    broadcast_state()
+                return
+
+            if action == "updateClockWidget":
+                patch = msg.get("patch", {})
+                if isinstance(patch, dict):
+                    state_box["clock_widget"] = save_clock_widget_config(patch)
+                    broadcast_state()
+                return
+
+            if action == "setClockEditMode":
+                want_edit = bool(msg.get("enabled", False))
+                if want_edit:
+                    hide_panel()
+                eval_view(
+                    "desktop",
+                    f"window.__junoSetClockEditMode && window.__junoSetClockEditMode({json.dumps(want_edit)});",
+                )
+                return
+
+            if action == "hwRequest":
+                req_id = msg.get("requestId")
+                op = str(msg.get("op", "")).strip()
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+
+                def _run_hw() -> None:
+                    res: dict[str, Any] = {"ok": False, "error": "Hardware API unavailable"}
+                    if _hw_api is not None:
+                        try:
+                            if op == "wifiScan":
+                                res = _hw_api.wifi_scan(rescan=bool(params.get("rescan", False)))
+                            elif op == "wifiRadio":
+                                res = _hw_api.wifi_set_radio(bool(params.get("enabled", True)))
+                            elif op == "wifiConnect":
+                                res = _hw_api.wifi_connect(
+                                    str(params.get("ssid", "")),
+                                    password=str(params.get("password", "")),
+                                    autoconnect=bool(params.get("autoconnect", True)),
+                                )
+                            elif op == "wifiDisconnect":
+                                res = _hw_api.wifi_disconnect(str(params.get("device", "")))
+                            elif op == "wifiForget":
+                                res = _hw_api.wifi_forget(str(params.get("ssid", "")))
+                            elif op == "wifiProperties":
+                                res = _hw_api.wifi_properties(str(params.get("ssid", "")))
+                            elif op == "wifiShare":
+                                res = _hw_api.wifi_share_credentials()
+                            elif op == "btStatus":
+                                res = _hw_api.bluetooth_status()
+                            elif op == "btPower":
+                                res = _hw_api.bluetooth_set_power(bool(params.get("enabled", True)))
+                            elif op == "btScan":
+                                res = _hw_api.bluetooth_scan(int(params.get("seconds", 5) or 5))
+                            elif op == "btDevice":
+                                res = _hw_api.bluetooth_device_action(
+                                    str(params.get("mac", "")),
+                                    str(params.get("deviceAction", "")),
+                                )
+                            elif op == "btAudioProfile":
+                                res = _hw_api.bluetooth_set_audio_profile(
+                                    str(params.get("mac", "")),
+                                    str(params.get("profile", "")),
+                                )
+                            elif op == "devicesList":
+                                res = _hw_api.list_connected_devices()
+                            elif op == "ejectUsb":
+                                res = _hw_api.safe_eject_usb_drive(str(params.get("device", "")))
+                            elif op == "powerStatus":
+                                res = _hw_api.read_power_telemetry()
+                            elif op == "powerProfile":
+                                res = _hw_api.set_power_profile(str(params.get("profile", "balanced")))
+                                if res.get("ok"):
+                                    save_shell_updates({"powerMode": res.get("profile", "balanced")}, sync_bridge=False, sync_zen=False)
+                            elif op == "shareStatus":
+                                mgr = state_box.get("share_manager")
+                                res = mgr.status() if mgr is not None else {"ok": False, "active": False}
+                            elif op == "shareStart":
+                                mgr = state_box.get("share_manager")
+                                files = params.get("files") if isinstance(params.get("files"), list) else []
+                                res = mgr.start(files) if mgr is not None else {"ok": False, "active": False}
+                            elif op == "shareStop":
+                                mgr = state_box.get("share_manager")
+                                res = mgr.stop() if mgr is not None else {"ok": False, "active": False}
+                            elif op == "shareBluetooth":
+                                res = _hw_api.send_file_via_bluetooth(str(params.get("path", "")))
+                            else:
+                                res = {"ok": False, "error": f"Unknown hwRequest op: {op}"}
+                        except Exception as exc:
+                            res = {"ok": False, "error": str(exc)}
+
+                    reply = {"requestId": req_id, "op": op, "result": res}
+
+                    def _send_hw() -> bool:
+                        eval_view(
+                            name,
+                            f"window.__junoHwResult && window.__junoHwResult({json.dumps(reply)});",
+                        )
+                        return False
+
+                    GLib.idle_add(_send_hw)
+
+                threading.Thread(target=_run_hw, daemon=True).start()
+                return
+
             if action == "refreshTelemetry":
                 def _poll() -> None:
                     tel = read_system_telemetry()
@@ -1808,6 +1941,8 @@ def run_shell_daemon() -> int:
         settings.set_enable_developer_extras(False)
         settings.set_allow_file_access_from_file_urls(True)
         settings.set_enable_webgl(not state_box["state"].is_compact)
+        if hasattr(settings, "set_media_playback_requires_user_gesture"):
+            settings.set_media_playback_requires_user_gesture(False)
         if name in ("dock", "panel", "search", "apps"):
             _disable_webkit_partial_damage(WebKit, settings)
 

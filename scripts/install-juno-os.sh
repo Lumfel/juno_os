@@ -22,7 +22,9 @@
 #   - Supports --dry-run and --vm
 
 set -euo pipefail
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
+export CARGO_HOME="${CARGO_HOME:-/opt/cargo}"
+export PATH="/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -38,6 +40,8 @@ WALLPAPERS_DIR=""
 ROOT_PREFIX=""
 WALLPAPERS_ONLY=0
 VM_MODE=0
+WITH_NVIDIA=0
+WITH_GAMING=0
 SKIP_PASSWD=0
 DRY_RUN=0
 
@@ -59,6 +63,8 @@ Options:
   --timezone <tz>         System timezone (default: Asia/Manila)
   --wallpapers <dir>      Optional directory of photos/videos to copy into ~<user>/Pictures/Wallpapers
   --vm                    VirtualBox / VM mode (skips physical USB HDD fstab tweaks)
+  --with-nvidia           Install proprietary NVIDIA driver stack (nvidia-kernel-dkms, nvidia-driver, nvidia-smi)
+  --with-gaming           Opt-in gaming & dev pack (i386 multiarch, gamemode, mangohud, xwayland-satellite, Steam, Heroic, VS Code)
   --skip-passwd           Skip interactive `passwd <user>` inside juno-setup-user.sh (existing users only)
   --root <dir>            Optional filesystem root prefix for sandboxed wallpaper import
   --import-wallpapers-only  Run only Step 12 wallpaper import into ~<user>/Pictures/Wallpapers
@@ -95,6 +101,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --vm)
             VM_MODE=1
+            shift
+            ;;
+        --with-nvidia)
+            WITH_NVIDIA=1
+            shift
+            ;;
+        --with-gaming)
+            WITH_GAMING=1
             shift
             ;;
         --skip-passwd)
@@ -314,6 +328,7 @@ bash "$SETUP_USER_SCRIPT" "${STEP1_ARGS[@]}"
 log_step "2/12" "os-base/scripts/provision-base.sh"
 STEP2_ARGS=(--target-user "$TARGET_USER" --timezone "$TIMEZONE")
 [[ "$VM_MODE" -eq 0 ]] && STEP2_ARGS+=(--apply-fstab)
+[[ "$WITH_NVIDIA" -eq 1 ]] && STEP2_ARGS+=(--with-nvidia)
 [[ "$DRY_RUN" -eq 1 ]] && STEP2_ARGS+=(--dry-run)
 bash "$PROVISION_BASE_SCRIPT" "${STEP2_ARGS[@]}"
 if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -421,6 +436,65 @@ log_step "12/12" "Optional Wallpapers Import"
 TARGET_HOME="$(resolve_user_home "$TARGET_USER")"
 WALLPAPERS_DST="${TARGET_HOME}/Pictures/Wallpapers"
 import_wallpapers_dir "$WALLPAPERS_DIR" "$WALLPAPERS_DST" "$TARGET_USER"
+
+# Optional Gaming & Dev stack (--with-gaming)
+install_gaming_stack() {
+    local has_nvidia="$WITH_NVIDIA"
+    if [[ "$has_nvidia" -eq 0 ]] && command -v lspci >/dev/null 2>&1; then
+        if lspci -nn 2>/dev/null | grep -Ei '(VGA|3D|Display)' | grep -Eqi '10de:|nvidia'; then
+            has_nvidia=1
+        fi
+    fi
+
+    local gaming_pkgs=(
+        gamemode
+        mangohud
+        xwayland-satellite
+        steam-installer
+    )
+    if [[ "$has_nvidia" -eq 1 ]]; then
+        gaming_pkgs+=(nvidia-driver-libs:i386)
+    fi
+
+    log_step "OPTIONAL" "Gaming & Dev Stack (--with-gaming)"
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        log_dry "dpkg --add-architecture i386 && apt-get update"
+        log_dry "DEBIAN_FRONTEND=noninteractive apt-get install -y ${gaming_pkgs[*]}"
+        log_dry "flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
+        log_dry "flatpak install --system -y --noninteractive flathub com.heroicgameslauncher.hgl"
+        log_dry "Configure Microsoft VS Code apt repo (if absent) and install: code"
+        return 0
+    fi
+
+    export DEBIAN_FRONTEND=noninteractive
+    dpkg --add-architecture i386
+    apt-get update
+    apt-get install -y "${gaming_pkgs[@]}"
+
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+        flatpak install --system -y --noninteractive flathub com.heroicgameslauncher.hgl || \
+            log_warn "Heroic Games Launcher Flatpak install failed; retry later with: flatpak install flathub com.heroicgameslauncher.hgl"
+    fi
+
+    if ! apt-cache show code >/dev/null 2>&1; then
+        if ! command -v gpg >/dev/null 2>&1; then
+            apt-get install -y --no-install-recommends gnupg
+        fi
+        mkdir -p /usr/share/keyrings /etc/apt/sources.list.d
+        curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor > /usr/share/keyrings/packages.microsoft.gpg
+        chmod 0644 /usr/share/keyrings/packages.microsoft.gpg
+        printf 'deb [arch=amd64 signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main\n' \
+            > /etc/apt/sources.list.d/vscode.list
+        apt-get update
+    fi
+    apt-get install -y code || log_warn "VS Code (code) install failed; check apt repo connectivity."
+    log_info "Installed optional gaming & dev stack."
+}
+
+if [[ "$WITH_GAMING" -eq 1 ]]; then
+    install_gaming_stack
+fi
 
 log_info "=== Juno OS 1.0 Installation Sequence Complete ==="
 log_info "Verify installation with: bash scripts/verify-install.sh --user ${TARGET_USER}"
